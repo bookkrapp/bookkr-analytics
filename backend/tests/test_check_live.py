@@ -1,3 +1,4 @@
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -18,7 +19,9 @@ def _good_report(cl):
     return {
         "connection": {"user": "ro", "read_only": "on", "statement_timeout": "8s"},
         "excluded_empty": True,
-        "tables": {q: {"exists": True, "select": True, "missing_columns": [], "columns": [], "reltuples": 1, "indexes": []}
+        "schemas": {s: {"exists": True, "usage": True} for s in cl.SCHEMAS},
+        "tables": {q: {"exists": True, "select": True, "missing_columns": [], "ungranted_columns": [], "columns": [],
+                       "reltuples": 1, "indexes": []}
                    for q in cl.EXPECTED},
         "ops": {n: {"kind": k, "exists": True, "privilege": True} for n, (k, _) in cl.OPS_OBJECTS.items()},
         "json": {}, "errors": {}, "timings": {},
@@ -52,6 +55,113 @@ def test_failed_connection_check_is_missing(check_live):
     r = _good_report(check_live)
     r["connection"] = None
     assert check_live.missing_items(r) == ["check 1: connection could not be read"]
+
+
+def test_column_that_exists_but_is_not_granted_is_a_problem_of_its_own(check_live):
+    r = _good_report(check_live)
+    r["tables"]['public."SupportTicket"']["ungranted_columns"] = ["closedAt"]
+    r["tables"]['public."Referral"']["missing_columns"] = ["rewardedAt"]
+    out = check_live.missing_items(r)
+    assert out == ['public."SupportTicket": column closedAt not granted', 'public."Referral": column rewardedAt missing']
+    text = check_live.render(r)
+    assert "| closedAt |" in text and "- public.\"SupportTicket\": column closedAt not granted" in text
+
+
+def test_not_granted_column_exits_1(check_live, monkeypatch, capsys):
+    """main() offline: a fake transaction and report, never a database."""
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    @contextmanager
+    def tx():
+        yield None
+
+    r = _good_report(check_live)
+    monkeypatch.setattr(check_live, "settings", SimpleNamespace(source_database_url="postgresql://offline"))
+    monkeypatch.setattr(check_live.live, "transaction", tx)
+    monkeypatch.setattr(check_live, "build_report", lambda con: r)
+    assert check_live.main([]) == 0
+    r["tables"]['public."SupportTicket"']["ungranted_columns"] = ["closedAt"]
+    assert check_live.main([]) == 1
+    assert "column closedAt not granted" in capsys.readouterr().out
+
+
+def test_no_grant_at_all_is_one_line(check_live):
+    r = _good_report(check_live)
+    r["tables"]['payments."Refund"'].update(select=False, ungranted_columns=["id", "amount"])
+    assert check_live.missing_items(r) == ['payments."Refund": no SELECT privilege']
+    assert '| payments."Refund" | yes | NO | none | all |' in check_live.render(r)
+
+
+def test_schema_usage_is_checked(check_live):
+    r = _good_report(check_live)
+    r["schemas"]["ops"] = {"exists": True, "usage": False}
+    r["schemas"]["payments"] = {"exists": False, "usage": False}
+    assert check_live.missing_items(r) == ["schema payments: missing", "schema ops: no USAGE privilege"]
+    text = check_live.render(r)
+    assert "- USAGE on schema public: yes" in text and "- USAGE on schema ops: NO" in text
+    assert "- schema payments: MISSING" in text
+    r["schemas"] = None
+    assert check_live.missing_items(r) == ["schemas: could not be checked"]
+
+
+class _Cursor:
+    def __init__(self, names, rows):
+        self.description = [(n,) for n in names]
+        self._rows = rows
+
+    def fetchall(self):
+        return self._rows
+
+
+class CatalogCon:
+    """Answers the catalog checks offline: SupportTicket granted column by column, closedAt not granted."""
+
+    ATTRS = [("id", "text", True), ("userId", "text", True), ("status", '"TicketStatus"', True),
+             ("closedAt", "timestamp(3) without time zone", False)]
+
+    def __init__(self):
+        self.sent = []
+
+    def execute(self, sql, params=None):
+        self.sent.append((sql, params))
+        if "has_any_column_privilege" in sql:
+            return _Cursor(["ex", "sel"], [(True, True)])
+        if "pg_attribute" in sql:
+            return _Cursor(["name", "type", "granted"], self.ATTRS)
+        if "reltuples" in sql:
+            return _Cursor(["n"], [(42,)])
+        if "pg_namespace" in sql:
+            return _Cursor(["nsp", "ex", "has_usage"], [("public", True, True), ("payments", True, True),
+                                                        ("ops", False, False)])
+        return _Cursor(["indexdef"], [])
+
+
+def _catalog_only(sent):
+    for sql, params in sent:
+        assert re.match(r"\s*SELECT\b", sql), sql
+        assert "information_schema" not in sql and "has_table_privilege" not in sql, sql
+        assert not re.search(r'\bFROM\s+(public|payments)\.|"SupportTicket"', sql), sql  # catalog only, no table rows
+
+
+def test_table_check_reads_grants_per_column_from_the_catalog(check_live):
+    con = CatalogCon()
+    t = check_live._table(con, 'public."SupportTicket"', ["id", "userId", "status", "closedAt", "priority"])
+    assert t["exists"] and t["select"]
+    assert t["missing_columns"] == ["priority"] and t["ungranted_columns"] == ["closedAt"]
+    assert "closedAt timestamp(3) without time zone (not granted)" in t["columns"] and "id text" in t["columns"]
+    assert t["reltuples"] == 42
+    _catalog_only(con.sent)
+    assert "has_column_privilege" in con.sent[1][0] and "attisdropped" in con.sent[1][0]
+
+
+def test_schema_check_uses_the_catalog(check_live):
+    con = CatalogCon()
+    assert check_live._schemas(con) == {"public": {"exists": True, "usage": True},
+                                        "payments": {"exists": True, "usage": True},
+                                        "ops": {"exists": False, "usage": False}}
+    _catalog_only(con.sent)
+    assert "has_schema_privilege" in con.sent[0][0] and con.sent[0][1] == {"schemas": ["public", "payments", "ops"]}
 
 
 def test_expected_covers_the_brief(check_live):

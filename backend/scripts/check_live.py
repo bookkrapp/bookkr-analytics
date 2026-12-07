@@ -6,6 +6,9 @@ One read-only transaction on SOURCE_DATABASE_URL (live.transaction(): READ ONLY,
 back), one live.section per check. Only SELECT/SHOW on catalog views and the EXPECTED tables. The JSON checks return
 key names and a few short type values, never whole values, ids, emails or text.
 
+Ops grants some tables column by column (SupportTicket, Referral, payments.*), so grants are read per column from
+pg_catalog: a column that exists but isn't granted is reported "not granted", apart from a missing one.
+
 Exit code: 0 everything present, 1 something missing (see the report), 2 could not run (no SOURCE_DATABASE_URL, the
 database is unreachable or busy).
 """
@@ -72,6 +75,9 @@ OPS_OBJECTS: dict[str, tuple[str, str]] = {
     "ops.payment_webhooks(timestamp)": ("function", "ops.payment_webhooks(timestamp)"),
 }
 
+# Schemas the live queries read; without USAGE on one, nothing in it can be read.
+SCHEMAS = ("public", "payments", "ops")
+
 BIG_TABLE_ROWS = 900_000
 SAMPLE_ROWS = 500
 
@@ -94,6 +100,14 @@ def missing_items(report: dict) -> list[str]:
             out.append(f"check 1: statement_timeout is {conn.get('statement_timeout')!r}, not {live.STATEMENT_TIMEOUT!r}")
     if report.get("excluded_empty") is not True:
         out.append("check 2: an empty excluded list does not keep rows")
+    schemas = report.get("schemas")
+    if not schemas:
+        out.append("schemas: could not be checked")
+    for name, sc in (schemas or {}).items():
+        if not sc.get("exists"):
+            out.append(f"schema {name}: missing")
+        elif not sc.get("usage"):
+            out.append(f"schema {name}: no USAGE privilege")
     for name, t in (report.get("tables") or {}).items():
         if not t:
             out.append(f"{name}: could not be checked")
@@ -105,6 +119,9 @@ def missing_items(report: dict) -> list[str]:
             out.append(f"{name}: no SELECT privilege")
         for c in t.get("missing_columns") or []:
             out.append(f"{name}: column {c} missing")
+        if t.get("select"):  # with no grant at all, the line above already says every column
+            for c in t.get("ungranted_columns") or []:
+                out.append(f"{name}: column {c} not granted")
     for name, o in (report.get("ops") or {}).items():
         if not o:
             out.append(f"{name}: could not be checked")
@@ -129,22 +146,41 @@ def _excluded_empty(con) -> bool:
     return bool(db.one(con, "SELECT NOT ('x' = ANY($excluded::text[])) AS v", {"excluded": []})["v"])
 
 
+def _schemas(con) -> dict:
+    """{schema: {"exists", "usage"}} for SCHEMAS, from pg_namespace (has_schema_privilege on a name that doesn't
+    exist would fail the whole check)."""
+    rows = db.rows(con, "SELECT s.nsp, n.oid IS NOT NULL AS ex, "
+                        "CASE WHEN n.oid IS NULL THEN false "
+                        "ELSE has_schema_privilege(current_user, n.oid, 'USAGE') END AS has_usage "
+                        "FROM unnest($schemas::text[]) WITH ORDINALITY AS s(nsp, i) "
+                        "LEFT JOIN pg_catalog.pg_namespace n ON n.nspname = s.nsp ORDER BY s.i",
+                   {"schemas": list(SCHEMAS)})
+    return {r["nsp"]: {"exists": bool(r["ex"]), "usage": bool(r["has_usage"])} for r in rows}
+
+
 def _table(con, qualified: str, columns: list[str]) -> dict:
+    """Whether the table exists and what the login may read of it. `select` is SELECT on the table or on any of its
+    columns (has_table_privilege is false for a column-only grant). Columns come from pg_attribute, which lists them
+    all, granted or not (information_schema.columns hides the ungranted ones), with has_column_privilege each."""
     schema, table = _split(qualified)
-    p = {"q": qualified, "s": schema, "t": table, "cols": columns}
+    p = {"q": qualified, "s": schema, "t": table}
     head = db.one(con, "SELECT to_regclass($q) IS NOT NULL AS ex, "
                        "CASE WHEN to_regclass($q) IS NULL THEN false "
-                       "ELSE has_table_privilege(current_user, to_regclass($q), 'SELECT') END AS sel", p)
+                       "ELSE has_any_column_privilege(current_user, to_regclass($q), 'SELECT') END AS sel", p)
     if not head["ex"]:
         return {"exists": False, "select": False}
-    have = db.rows(con, "SELECT column_name, data_type FROM information_schema.columns "
-                        "WHERE table_schema = $s AND table_name = $t ORDER BY ordinal_position", p)
-    names = {r["column_name"] for r in have}
+    have = db.rows(con, "SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type, "
+                        "has_column_privilege(current_user, a.attrelid, a.attnum, 'SELECT') AS granted "
+                        "FROM pg_catalog.pg_attribute a "
+                        "WHERE a.attrelid = to_regclass($q) AND a.attnum > 0 AND NOT a.attisdropped "
+                        "ORDER BY a.attnum", p)
+    granted = {r["name"]: bool(r["granted"]) for r in have}
     est = db.one(con, "SELECT reltuples::bigint AS n FROM pg_class WHERE oid = to_regclass($q)", p)
     idx = db.rows(con, "SELECT indexdef FROM pg_indexes WHERE schemaname = $s AND tablename = $t ORDER BY indexname", p)
     return {"exists": True, "select": bool(head["sel"]),
-            "missing_columns": [c for c in columns if c not in names],
-            "columns": [f"{r['column_name']} {r['data_type']}" for r in have],
+            "missing_columns": [c for c in columns if c not in granted],
+            "ungranted_columns": [c for c in columns if c in granted and not granted[c]],
+            "columns": [f"{r['name']} {r['type']}" + ("" if r["granted"] else " (not granted)") for r in have],
             "reltuples": est["n"] if est else None, "indexes": [r["indexdef"] for r in idx]}
 
 
@@ -236,6 +272,7 @@ def build_report(con) -> dict:
     report = {
         "connection": run("connection", lambda: _connection(con)),
         "excluded_empty": run("excluded_empty", lambda: _excluded_empty(con)),
+        "schemas": run("schemas", lambda: _schemas(con)),
         "tables": {q: run(q, lambda q=q, cols=cols: _table(con, q, cols)) for q, cols in EXPECTED.items()},
         "ops": {n: run(n, lambda k=k, l=l: _ops(con, k, l)) for n, (k, l) in OPS_OBJECTS.items()},
         "json": {n: run(n, lambda f=f: f(con)) for n, f in JSON_CHECKS.items()},
@@ -260,25 +297,35 @@ def render(report: dict) -> str:
           f"- statement_timeout: {conn.get('statement_timeout')}"]
     if "connection" in errors:
         L.append(f"- not readable: {errors['connection']}")
+    for name, sc in (report.get("schemas") or {}).items():
+        L.append(f"- USAGE on schema {name}: {'yes' if sc['usage'] else 'NO'}" if sc["exists"] else
+                 f"- schema {name}: MISSING")
+    if "schemas" in errors:
+        L.append(f"- schemas not readable: {errors['schemas']}")
     L += ["", "## 2. Empty excluded list", "",
           f"- empty excluded list keeps rows: {str(report['excluded_empty']).lower()}"]
     if "excluded_empty" in errors:
         L.append(f"- not readable: {errors['excluded_empty']}")
-    L += ["", "## 3. Tables", "", "| table | exists | SELECT | missing columns | est. rows | createdAt index |", "|---|---|---|---|---|---|"]
+    L += ["", "## 3. Tables", "",
+          "SELECT is on the table or on any column. Not granted: expected columns that exist but this login can't read.",
+          "",
+          "| table | exists | SELECT | missing columns | not granted | est. rows | createdAt index |",
+          "|---|---|---|---|---|---|---|"]
     big: list[str] = []
     for name, t in report["tables"].items():
         if not t:
-            L.append(f"| {name} | ? | ? | {errors.get(name, 'not checked')} | | |")
+            L.append(f"| {name} | ? | ? | {errors.get(name, 'not checked')} | | | |")
             continue
         if not t["exists"]:
-            L.append(f"| {name} | no | no | | | |")
+            L.append(f"| {name} | no | no | | | | |")
             continue
         has_idx = any('"createdAt"' in d for d in t["indexes"])
         n = t["reltuples"]
         if n is not None and n >= BIG_TABLE_ROWS and "createdAt" in EXPECTED[name] and not has_idx:
             big.append(name)
+        ungranted = (", ".join(t.get("ungranted_columns") or []) or "none") if t["select"] else "all"
         L.append(f"| {name} | yes | {'yes' if t['select'] else 'NO'} | {', '.join(t['missing_columns']) or 'none'} | "
-                 f"{n if n is not None and n >= 0 else 'never analyzed'} | {'yes' if has_idx else 'no'} |")
+                 f"{ungranted} | {n if n is not None and n >= 0 else 'never analyzed'} | {'yes' if has_idx else 'no'} |")
     L += ["", "Near or over 1M rows without a `createdAt` index: " + (", ".join(big) if big else "none"), "",
           "### Columns and indexes", ""]
     for name, t in report["tables"].items():
