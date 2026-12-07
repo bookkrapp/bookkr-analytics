@@ -1,0 +1,246 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from bookr_analyst import api, auth
+from bookr_analyst.auth import AdminAuth, BackendUnreachable, check_config
+
+
+class FakeBackend:
+    """Stands in for Bookkr's admin API; records every call."""
+
+    def __init__(self, login_ok=True, me_status=200, refresh_ok=True, down=False):
+        self.login_ok, self.me_status, self.refresh_ok, self.down = login_ok, me_status, refresh_ok, down
+        self.me_statuses = None  # optional list of successive /me answers
+        self.calls = []
+
+    def post(self, path, body):
+        self.calls.append(("POST", path))
+        if self.down:
+            raise BackendUnreachable("down")
+        if path == "/v1/admin/auth/login":
+            ok = self.login_ok
+        elif path == "/v1/admin/auth/refresh":
+            ok = self.refresh_ok
+        else:
+            return 200, {}
+        return (200, {"data": {"accessToken": "A2", "refreshToken": "R2"}}) if ok else (401, {})
+
+    def get(self, path, bearer):
+        self.calls.append(("GET", path, bearer))
+        if self.down:
+            raise BackendUnreachable("down")
+        if self.me_statuses:
+            return self.me_statuses.pop(0)
+        return self.me_status
+
+
+def login(a, ip="1.2.3.4", now=1000.0):
+    return a.login("a@b.c", "pw", ip, now)
+
+
+def test_login_then_valid():
+    a = AdminAuth(FakeBackend())
+    r = login(a)
+    assert len(r["id"]) >= 43
+    assert a.is_valid(r["id"], 1001.0)
+
+
+def test_wrong_password_invalid():
+    assert login(AdminAuth(FakeBackend(login_ok=False))) == {"error": "invalid"}
+
+
+def test_locks_after_ten_failures_for_15_minutes():
+    b = FakeBackend(login_ok=False)
+    a = AdminAuth(b)
+    for _ in range(10):
+        assert login(a) == {"error": "invalid"}
+    b.login_ok = True
+    assert login(a, now=1000.0) == {"error": "locked"}
+    assert "id" in login(a, now=1000.0 + 901)
+
+
+def test_lockout_is_per_ip():
+    b = FakeBackend(login_ok=False)
+    a = AdminAuth(b)
+    for _ in range(10):
+        login(a)
+    b.login_ok = True
+    assert "id" in login(a, ip="9.9.9.9")
+
+
+def test_verifies_at_most_once_a_minute():
+    b = FakeBackend(me_status=401, refresh_ok=False)
+    a = AdminAuth(b)
+    sid = login(a)["id"]
+    assert a.is_valid(sid, 1030.0)
+    assert not any(c[0] == "GET" for c in b.calls)
+    assert not a.is_valid(sid, 1061.0)
+
+
+def test_refreshes_token_on_401():
+    b = FakeBackend()
+    b.me_statuses = [401, 200]
+    a = AdminAuth(b)
+    sid = login(a)["id"]
+    assert a.is_valid(sid, 1061.0)
+    assert b.calls[-1][2] == "A2"
+    assert a._sessions[sid]["accessToken"] == "A2"
+    assert a._sessions[sid]["refreshToken"] == "R2"
+
+
+def test_backend_down_keeps_session():
+    b = FakeBackend()
+    a = AdminAuth(b)
+    sid = login(a)["id"]
+    b.down = True
+    assert a.is_valid(sid, 1061.0)
+
+
+def test_backend_down_at_login_raises():
+    with pytest.raises(BackendUnreachable):
+        login(AdminAuth(FakeBackend(down=True)))
+
+
+def test_session_expires_after_7_days():
+    a = AdminAuth(FakeBackend())
+    sid = login(a)["id"]
+    assert a.is_valid(sid, 1000.0 + 7 * 86400 - 1)
+    assert not a.is_valid(sid, 1000.0 + 7 * 86400 + 1)
+
+
+def test_logout_ends_session():
+    b = FakeBackend()
+    a = AdminAuth(b)
+    sid = login(a)["id"]
+    a.logout(sid)
+    assert not a.is_valid(sid, 1001.0)
+    assert ("POST", "/v1/admin/auth/logout") in b.calls
+    a.logout(None)  # no session: nothing to do
+
+
+def test_unknown_or_missing_session_invalid():
+    a = AdminAuth(FakeBackend())
+    assert not a.is_valid(None, 1.0)
+    assert not a.is_valid("nope", 1.0)
+
+
+def test_check_config():
+    with pytest.raises(RuntimeError, match="BACKEND_URL is required on Render"):
+        check_config({"RENDER": "true"}, "")
+    check_config({}, "")
+    check_config({"RENDER": "true"}, "https://api.example")
+
+
+# Endpoints ----------------------------------------------------------------
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setattr(auth, "_auth", AdminAuth(FakeBackend()))
+    return TestClient(api.app)
+
+
+def test_api_needs_login(client):
+    r = client.get("/api/home")
+    assert r.status_code == 401 and r.json() == {"detail": "Log in"}
+
+
+def test_health_is_open(client):
+    assert client.get("/api/health").status_code == 200
+
+
+def test_login_sets_cookie_and_unlocks_me(client):
+    r = client.post("/api/auth/login", json={"email": "a@b.c", "password": "pw"})
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    cookie = r.headers["set-cookie"]
+    assert "ba_session=" in cookie and "HttpOnly" in cookie
+    assert "SameSite=lax" in cookie and "Path=/" in cookie and "Max-Age=604800" in cookie
+    assert "Secure" not in cookie
+    me = client.get("/api/auth/me")
+    assert me.status_code == 200 and me.json() == {"ok": True, "login": True}
+
+
+def test_login_cookie_is_secure_on_https(client):
+    r = TestClient(api.app, base_url="https://testserver").post(
+        "/api/auth/login", json={"email": "a@b.c", "password": "pw"})
+    assert "Secure" in r.headers["set-cookie"]
+
+
+def test_logout_clears_session(client):
+    client.post("/api/auth/login", json={"email": "a@b.c", "password": "pw"})
+    assert client.post("/api/auth/logout").status_code == 200
+    assert client.get("/api/auth/me").status_code == 401
+
+
+def test_bad_login(monkeypatch):
+    monkeypatch.setattr(auth, "_auth", AdminAuth(FakeBackend(login_ok=False)))
+    r = TestClient(api.app).post("/api/auth/login", json={"email": "a@b.c", "password": "x"})
+    assert r.status_code == 401 and r.json() == {"detail": "Wrong email or password"}
+
+
+def test_bad_body_is_400(client):
+    assert client.post("/api/auth/login", json={"email": 1}).status_code == 400
+    assert client.post("/api/auth/login", content=b"nope").status_code == 400
+
+
+def test_lockout_is_429(monkeypatch):
+    monkeypatch.setattr(auth, "_auth", AdminAuth(FakeBackend(login_ok=False)))
+    c = TestClient(api.app)
+    for _ in range(10):
+        c.post("/api/auth/login", json={"email": "a@b.c", "password": "x"})
+    r = c.post("/api/auth/login", json={"email": "a@b.c", "password": "x"})
+    assert r.status_code == 429
+    assert r.json() == {"detail": "Too many attempts. Try again in 15 minutes."}
+
+
+def test_backend_down_is_503(monkeypatch):
+    monkeypatch.setattr(auth, "_auth", AdminAuth(FakeBackend(down=True)))
+    r = TestClient(api.app).post("/api/auth/login", json={"email": "a@b.c", "password": "pw"})
+    assert r.status_code == 503
+    assert r.json() == {"detail": "Couldn't reach Bookkr to check the login"}
+
+
+def test_login_off(monkeypatch):
+    monkeypatch.setattr(auth, "_auth", None)
+    r = TestClient(api.app).get("/api/auth/me")
+    assert r.json() == {"ok": True, "login": False}
+
+
+# The real HTTP client, against a throwaway local server ---------------------
+
+
+def test_urllib_http_round_trip_and_errors():
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _send(self, code, body):
+            raw = json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_POST(self):
+            n = int(self.headers["Content-Length"])
+            got = json.loads(self.rfile.read(n))
+            self._send(200 if got.get("ok") else 401, {"echo": got})
+
+        def do_GET(self):
+            self._send(200 if self.headers.get("Authorization") == "Bearer T" else 403, {})
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        http = auth.UrllibHttp(f"http://127.0.0.1:{srv.server_port}/")
+        assert http.post("/x", {"ok": 1}) == (200, {"echo": {"ok": 1}})
+        assert http.post("/x", {}) == (401, {"echo": {}})
+        assert http.get("/me", "T") == 200 and http.get("/me", "bad") == 403
+    finally:
+        srv.shutdown()
+    with pytest.raises(BackendUnreachable):
+        auth.UrllibHttp("http://127.0.0.1:1").post("/x", {})

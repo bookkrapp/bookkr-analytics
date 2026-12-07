@@ -15,10 +15,8 @@ services:
         sync: false
       - key: ANTHROPIC_API_KEY
         sync: false
-      # Login for the whole site (browser prompt). Leave both empty to run without a login.
-      - key: BASIC_AUTH_USER
-        sync: false
-      - key: BASIC_AUTH_PASSWORD
+      # Bookkr API. Also the login: people sign in with their Bookkr admin account. Required on Render.
+      - key: BACKEND_URL
         sync: false
       - key: INTERNAL_USER_IDS
         sync: false
@@ -38,8 +36,6 @@ services:
       - key: FRICTION_USE_LLM
         value: auto
       # Quality > Operations service checks (optional; a service reads NOT SET UP until its value is set)
-      - key: BACKEND_URL
-        sync: false
       - key: REDIS_URL
         sync: false
       - key: TRAVEL_GATEWAY_BASE_URL

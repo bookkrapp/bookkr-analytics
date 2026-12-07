@@ -6,47 +6,31 @@ Data lives in Postgres (ANALYST_DATABASE_URL), see db.py.
 """
 from __future__ import annotations
 
-import base64
 import contextvars
-import secrets
 import threading
 import traceback
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import auth
 from .config import PROJECT_ROOT, settings
 from .db import connect, is_synced, one, rows
 
 app = FastAPI(title="Bookr Analyst")
+auth.install(app)
 OFF = int(settings.tz_offset_minutes)
 
-# Optional login for hosted deployments ---------------------------------------
+# Login is the Bookkr admin account when BACKEND_URL is set (auth.py); /api/health stays open ------------------
 
 
 @app.get("/api/health", include_in_schema=False)
 def health():
     return {"ok": True}
 
-
-if settings.basic_auth_password:
-    _expected = f"{settings.basic_auth_user}:{settings.basic_auth_password}".encode()
-
-    @app.middleware("http")
-    async def _basic_auth(request: Request, call_next):
-        if request.url.path != "/api/health":
-            scheme, _, token = request.headers.get("authorization", "").partition(" ")
-            try:
-                given = base64.b64decode(token) if scheme.lower() == "basic" else b""
-            except ValueError:
-                given = b""
-            if not secrets.compare_digest(given, _expected):
-                return Response("Login required", status_code=401,
-                                headers={"WWW-Authenticate": 'Basic realm="Bookr Analyst"'})
-        return await call_next(request)
 
 # Filters --------------------------------------------------------------------
 
