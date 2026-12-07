@@ -101,6 +101,8 @@ def transaction():
 def section(con, name: str, read: Callable[[], T], errors: dict[str, str]) -> T | None:
     """Run `read` inside a savepoint. On failure roll back to it, note a plain reason in `errors[name]`, return None.
 
+    The savepoint is never released (as on the Bookkr Ops board): the transaction is rolled back at the end anyway,
+    and skipping RELEASE saves a database round trip per section.
     A lost connection is not one section's failure: it is raised, and transaction() turns it into LiveUnavailable.
     """
     con.execute("SAVEPOINT live_section")
@@ -119,7 +121,6 @@ def section(con, name: str, read: Callable[[], T], errors: dict[str, str]) -> T 
             errors[name] = f"Couldn't read this ({sqlstate or type(e).__name__}). The server log has details."
             traceback.print_exc()
         return None
-    con.execute("RELEASE SAVEPOINT live_section")
     return value
 
 
@@ -198,3 +199,12 @@ def not_excluded(column: str) -> str:
 
 def in_window(column: str = '"createdAt"') -> str:
     return f"{column} >= $start AND {column} < $end"
+
+
+def excluded_ids(errors: dict[str, str]) -> list[str]:
+    """The excluded account ids: from the cache when excluded() stored them, else read in a transaction of their own."""
+    hit = _cache_get("excluded")
+    if hit is not None:
+        return hit["ids"]
+    with transaction() as con:
+        return excluded(con, errors)["ids"]

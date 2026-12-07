@@ -6,10 +6,11 @@ class FakeCon:
     def __init__(self): self.sql = []
     def execute(self, sql, params=None): self.sql.append(sql); return self
 
-def test_section_returns_value_and_releases_savepoint():
+def test_section_returns_value_in_one_savepoint_round_trip():
+    # like the Bookkr Ops board: no RELEASE, which saves a database round trip per section
     con, errors = FakeCon(), {}
     assert live.section(con, "x", lambda: 5, errors) == 5
-    assert con.sql == ["SAVEPOINT live_section", "RELEASE SAVEPOINT live_section"]
+    assert con.sql == ["SAVEPOINT live_section"]
     assert errors == {}
 
 def test_missing_table_reads_as_waiting():
@@ -235,3 +236,20 @@ def test_statement_timeout_in_a_section_keeps_the_transaction(pool):
         assert live.section(con, "bookings", lambda: 5, errors) == 5
     assert errors == {"funnel": "Took too long to read (over 8 s)."}
     assert ("execute", "ROLLBACK TO SAVEPOINT live_section") in log and log[-1] == ("rollback",)
+
+
+def test_excluded_ids_reads_once_then_uses_the_cache(monkeypatch):
+    opened = []
+
+    @contextmanager
+    def tx():
+        opened.append(1)
+        yield FakeCon()
+    monkeypatch.setattr(live, "transaction", tx)
+    monkeypatch.setattr(live, "_ids_for_emails", lambda con: ["u1"])
+    monkeypatch.setattr(live, "_ids_for_domains", lambda con: [])
+    monkeypatch.setattr(live, "_env_ids", lambda: ())
+    live.clear_cache()
+    errors = {}
+    assert live.excluded_ids(errors) == ["u1"] and live.excluded_ids(errors) == ["u1"]
+    assert len(opened) == 1 and errors == {}

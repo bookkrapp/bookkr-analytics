@@ -1,22 +1,13 @@
 import { useEffect, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
-import { apiFetch, clearApiCache, getJSON } from "./api";
+import { clearApiCache } from "./api";
 import { PRESETS, useFilters } from "./filters";
 import { NAV, NAV_NEW } from "./nav";
 import Login from "./pages/Login";
-import Overview from "./pages/Overview";
-import Funnel from "./pages/Funnel";
-import Ops from "./pages/Ops";
-import Sessions from "./pages/Sessions";
 import SessionDetail from "./pages/SessionDetail";
-import Ask from "./pages/Ask";
-import Users from "./pages/Users";
 import Friction from "./pages/Friction";
 import FrictionReview from "./pages/FrictionReview";
 import FrictionIssue from "./pages/FrictionIssue";
-import Growth from "./pages/Growth";
-import Quality from "./pages/Quality";
-import Tracker from "./pages/Tracker";
 import Home from "./pages/Home";
 
 const MAX_CUSTOM_DAYS = 92;
@@ -57,50 +48,9 @@ function RangePicker() {
   );
 }
 
-function SyncStatus() {
-  const { bumpRefresh } = useFilters();
-  const [meta, setMeta] = useState<any>(null);
-  const [busy, setBusy] = useState(false);
-  const load = () => getJSON("/api/meta").then(setMeta).catch(() => setMeta(null));
-  useEffect(() => {
-    load();
-  }, []);
-  useEffect(() => {
-    if (!busy) return;
-    const t = setInterval(async () => {
-      const m = await getJSON("/api/meta");
-      setMeta(m);
-      if (!m.sync_running) {
-        setBusy(false);
-        bumpRefresh();
-      }
-    }, 1500);
-    return () => clearInterval(t);
-  }, [busy]);
-  const synced = meta?.sync?.synced_at;
-  // synced_at is UTC; shift to IST for display
-  const local = synced ? new Date(new Date(synced + "Z").getTime()).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : null;
-  return (
-    <span className="muted small" style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
-      {meta?.last_sync_error ? <span className="down">Sync failed: {meta.last_sync_error}</span> : null}
-      {local ? <>Data as of {local}</> : "No data synced yet"}
-      <button
-        className="btn"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          await apiFetch("/api/sync", { method: "POST" }).catch(() => setBusy(false));
-        }}
-      >
-        {busy ? "Syncing…" : "Refresh data"}
-      </button>
-    </span>
-  );
-}
-
 const OLD_TABS: Record<string, string> = { priorities: "brief" };
 
-/** /funnel → /funnel/conversion, keeping the query string (and mapping old ?tab= links). */
+/** /friction → /friction/brief, keeping the query string (and mapping old ?tab= links). */
 function FirstSub({ path }: { path: string }) {
   const loc = useLocation();
   const sp = new URLSearchParams(loc.search);
@@ -118,8 +68,9 @@ function FrictionOrReview() {
   return sub && /^\d+$/.test(sub) ? <FrictionReview /> : <Friction />;
 }
 
-/** Paths of the old pages, which read the synced copy (Refresh data belongs to them only). */
-const isOldPath = (p: string) => NAV.some((s) => p === s.path || p.startsWith(s.path + "/"));
+/** The old pages that read the synced copy are hidden: plans 2–6 bring them back as live pages. Friction Finder
+ * stays (it reads its own store and has its own period picker); a chat it links to still opens. */
+const MENU_KEEP = ["/friction"];
 
 type Auth = { state: "checking" | "login" | "app" | "error"; login: boolean };
 
@@ -161,7 +112,7 @@ function Shell({ login, onLogout }: { login: boolean; onLogout: () => void }) {
   const loc = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [loc.pathname]);
-  const old = isOldPath(loc.pathname);
+  const rangeApplies = loc.pathname === "/home";  // the only page that reads the date range at the top
   const toHome = <Navigate to={{ pathname: "/home", search: loc.search }} replace />;
   return (
     <div className={`shell${menuOpen ? " menu-open" : ""}`}>
@@ -173,13 +124,11 @@ function Shell({ login, onLogout }: { login: boolean; onLogout: () => void }) {
           {NAV_NEW.map((s) => (
             <NavLink key={s.path} to={s.path} className={loc.pathname === s.path ? "active" : ""}><span><span aria-hidden className="nav-ico">{s.icon}</span>{s.label}</span></NavLink>
           ))}
-          <div className="section">Old pages</div>
-          {NAV.map((s) => {
+          {NAV.filter((s) => MENU_KEEP.includes(s.path)).map((s) => {
             const open = loc.pathname === s.path || loc.pathname.startsWith(s.path + "/");
             return (
               <div key={s.path}>
                 {s.path === "/friction" && <div className="section">Model improvement</div>}
-                {s.path === "/tracker" && <div className="section">About</div>}
                 <NavLink to={s.path} className={open ? "active" : ""}><span><span aria-hidden className="nav-ico">{s.icon}</span>{s.label}</span></NavLink>
                 {open && s.subs.length > 0 && (
                   <div className="nav-subs">
@@ -202,28 +151,17 @@ function Shell({ login, onLogout }: { login: boolean; onLogout: () => void }) {
         <header className="topbar">
           <div className="controls">
             <button className="btn menu-btn" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen}>☰ Menu</button>
-            <RangePicker />
+            {rangeApplies && <RangePicker />}
           </div>
-          {old && <SyncStatus />}
         </header>
         <main className="content">
           <Routes>
             <Route path="/" element={toHome} />
             <Route path="/home" element={<Home />} />
-            {/* each dashboard opens on its first sub-page; old links like /friction?tab=queue keep working */}
-            {NAV.filter((s) => s.subs.length).map((s) => (
-              <Route key={s.path} path={s.path} element={<FirstSub path={s.path} />} />
-            ))}
-            <Route path="/overview/:sub" element={<Overview />} />
-            <Route path="/funnel/:sub" element={<Funnel />} />
-            <Route path="/ops/:sub" element={<Ops />} />
-            <Route path="/users/:sub" element={<Users />} />
-            <Route path="/growth/:sub" element={<Growth />} />
-            <Route path="/quality/:sub" element={<Quality />} />
-            <Route path="/tracker" element={<Tracker />} />
-            <Route path="/conversations" element={<Sessions />} />
+            {/* Friction Finder opens on its first sub-page; old links like /friction?tab=queue keep working */}
+            <Route path="/friction" element={<FirstSub path="/friction" />} />
+            {/* a chat, opened from Friction Finder; the old pages' paths now land on Home */}
             <Route path="/conversations/:id" element={<SessionDetail />} />
-            <Route path="/ask" element={<Ask />} />
             <Route path="/friction/issue/:id" element={<FrictionIssue />} />
             <Route path="/friction/:sub" element={<FrictionOrReview />} />
             <Route path="*" element={toHome} />

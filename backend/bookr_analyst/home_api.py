@@ -1,7 +1,14 @@
-"""GET /api/home: the live Home numbers, read from Bookkr's production database in one read-only transaction."""
+"""GET /api/home: the live Home numbers, read from Bookkr's production database.
+
+The current window, the previous window and the "now" numbers are read at the same time, each in a read-only
+transaction of its own (three of the pool's three connections): every statement pays a round trip to the database,
+so reading them one after another took three times as long. The "now" numbers don't depend on the range, so they
+are cached on their own and reused when the range changes.
+"""
 from __future__ import annotations
 
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Query
@@ -21,12 +28,30 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-def _read_window(con, errors, start, end, ids):
-    """The range sections for one window. `errors` collects failures."""
-    def sec(name, read):
-        return live.section(con, name, lambda: read(con, start, end, ids), errors)
-    return {"bookings": sec("bookings", read_products), "signups": sec("signups", read_signups),
-            "signup_methods": sec("signup_methods", read_signup_methods), "support": sec("support", read_raised)}
+def _read_window(start, end, ids, with_daily: bool) -> tuple[dict, dict[str, str]]:
+    """The range sections for one window, in a transaction of their own, and the failures by section name."""
+    errors: dict[str, str] = {}
+    with live.transaction() as con:
+        def sec(name, read):
+            return live.section(con, name, lambda: read(con, start, end, ids), errors)
+        out = {"bookings": sec("bookings", read_products), "signups": sec("signups", read_signups),
+               "signup_methods": sec("signup_methods", read_signup_methods), "support": sec("support", read_raised)}
+        out["daily"] = sec("daily", read_daily) if with_daily else None
+    return out, errors
+
+
+def _read_now(now: datetime, ids) -> tuple[dict, dict[str, str]]:
+    """The numbers that ignore the range, in a transaction of their own, and the failures by section name."""
+    errors: dict[str, str] = {}
+    with live.transaction() as con:
+        def sec(name, read):
+            return live.section(con, name, read, errors)
+        out = {"support_now": sec("support_now", lambda: read_support_now(con, now, ids)),
+               "pnb": sec("paid_not_booked", lambda: read_paid_not_booked(con, now, ids)),
+               "stuck": sec("stuck", lambda: read_stuck(con, now, ids)),
+               "active": sec("active_now", lambda: read_active_people(con, now - ACTIVE_WINDOW, now + CLOCK_AHEAD, ids)),
+               "users": sec("users", lambda: read_user_counts(con, now, ids))}
+    return out, errors
 
 
 def _compare(cur, prev):
@@ -35,22 +60,20 @@ def _compare(cur, prev):
 
 def _compute(r: Range, now: datetime) -> dict:
     errors: dict[str, str] = {}
-    with live.transaction() as con:
-        ids = live.excluded(con, errors)["ids"]
-        cur = _read_window(con, errors, r.start, r.end, ids)
-        prev_errors: dict[str, str] = {}
-        prev = _read_window(con, prev_errors, r.prev_start, r.prev_end, ids)
-        for name, message in prev_errors.items():  # a previous-window failure still explains the missing change
-            errors.setdefault(name, message)
-        daily = None
-        if r.preset not in ("today", "yesterday"):
-            daily = live.section(con, "daily", lambda: read_daily(con, r.start, r.end, ids), errors)
-        support_now = live.section(con, "support_now", lambda: read_support_now(con, now, ids), errors)
-        pnb = live.section(con, "paid_not_booked", lambda: read_paid_not_booked(con, now, ids), errors)
-        stuck = live.section(con, "stuck", lambda: read_stuck(con, now, ids), errors)
-        active = live.section(con, "active_now", lambda: read_active_people(
-            con, now - ACTIVE_WINDOW, now + CLOCK_AHEAD, ids), errors)
-        users = live.section(con, "users", lambda: read_user_counts(con, now, ids), errors)
+    ids = live.excluded_ids(errors)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        cur_job = pool.submit(_read_window, r.start, r.end, ids, r.preset not in ("today", "yesterday"))
+        prev_job = pool.submit(_read_window, r.prev_start, r.prev_end, ids, False)
+        now_job = pool.submit(live.cached, "home:now", live.NUMBERS_TTL_S, lambda: _read_now(now, ids))
+        (cur, cur_errors), (prev, prev_errors), (now_block, now_errors) = (
+            cur_job.result(), prev_job.result(), now_job.result())
+    errors.update(cur_errors)
+    errors.update(now_errors)
+    for name, message in prev_errors.items():  # a previous-window failure still explains the missing change
+        errors.setdefault(name, message)
+    daily = cur["daily"]
+    support_now, pnb, stuck = now_block["support_now"], now_block["pnb"], now_block["stuck"]
+    active, users = now_block["active"], now_block["users"]
 
     signups = None
     if cur["signups"] is not None:
