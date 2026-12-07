@@ -8,6 +8,8 @@ import { fmtINR, fmtNum } from "../format";
 import { age } from "./NeedsAction";
 
 const Now = () => <span className="now-tag">now</span>;
+/** The API lists at most this many paid-not-booked rows (readers/payments.py LIST_LIMIT). */
+const LIST_LIMIT = 20;
 const num = (c: Cmp) => (c?.value == null ? 0 : c.value);
 /** "Updated 14:32:05": read_at is UTC, shown in IST. */
 const updatedAt = (s?: string) =>
@@ -54,7 +56,10 @@ export default function Home() {
   const pnb = na?.paid_not_booked ?? null;
   const stuck = na?.stuck ?? null;
   const lines: string[] = [];
-  if (pnb?.length) lines.push(`Paid, not booked: ${fmtNum(pnb.length)} (${fmtINR(na.paid_not_booked_inr)})`);
+  if (pnb?.length) {
+    const more = pnb.length >= LIST_LIMIT ? "+" : ""; // a full list may have more: count and ₹ are at least these
+    lines.push(`Paid, not booked: ${fmtNum(pnb.length)}${more} (${fmtINR(na.paid_not_booked_inr)}${more})`);
+  }
   if (stuck?.length) lines.push(`Paid, stuck at TripJack: ${fmtNum(stuck.length)}`);
   if (sn?.over_24h > 0) lines.push(`Tickets waiting over 24 h: ${fmtNum(sn.over_24h)}`);
   // A check that couldn't be read is said, even when another line shows (money at risk must never vanish silently)
