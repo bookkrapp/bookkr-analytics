@@ -495,7 +495,7 @@ Ported from Bookkr Ops (`ops-dashboard/src/auth.js`), replacing the shared passw
   once a minute; a 401/403 there ends the session. A Bookkr backend outage does not log anyone out.
 - 10 failed logins from one IP lock it out for 15 minutes. Log out calls `/v1/admin/auth/logout`.
 - Sessions live in memory (one Render instance), so a redeploy signs everyone out, as on Bookkr Ops.
-- New setting `BOOKKR_BACKEND_URL`. The deployed app refuses to start without it; on a laptop with it unset, the app
+- New setting `BACKEND_URL`. The deployed app refuses to start without it; on a laptop with it unset, the app
   runs without a login, as it does today [call]. `BASIC_AUTH_*` is removed.
 
 ### CLAUDE.md changes (part of this work)
@@ -594,4 +594,4 @@ from the live endpoints is masked. Phase 7's side-by-side comparison with Bookkr
     per-chat "Good example" tick stays, only for the fine-tune file.
 16. Old pages keep working on the copy, Refresh included, until phase 7 removes them.
 17. The ported readers keep using the `ops` schema Bookkr Ops already created in production.
-18. On a laptop without `BOOKKR_BACKEND_URL`, Analyst runs without a login, as today; the deployed app requires it.
+18. On a laptop without `BACKEND_URL`, Analyst runs without a login, as today; the deployed app requires it.

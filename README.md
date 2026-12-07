@@ -54,7 +54,7 @@ Neon (source)  ──read-only, one REPEATABLE READ snapshot──►  sync.py
 | PII masking | `backend/bookr_analyst/masking.py` |
 | Extract + swap-in | `backend/bookr_analyst/sync.py` |
 | Derived tables & metric definitions | `backend/bookr_analyst/transform.py` |
-| API endpoints | `backend/bookr_analyst/api.py` (`/api/overview`, `/api/funnel`, `/api/ops`, `/api/sessions`, `/api/sessions/{id}`, `/api/meta`, `POST /api/sync`) |
+| API endpoints | `backend/bookr_analyst/api.py` (`/api/overview`, `/api/funnel`, `/api/ops`, `/api/sessions`, `/api/sessions/{id}`, `/api/meta`, `POST /api/sync`); `home_api.py` (`/api/home`, live); `auth.py` (`POST /api/auth/login`, `POST /api/auth/logout`, `/api/auth/me`) |
 | UI pages | `frontend/src/pages/*.tsx` |
 
 ### Live data and login
