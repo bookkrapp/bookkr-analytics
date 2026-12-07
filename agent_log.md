@@ -87,3 +87,21 @@ Append-only. Newest at the bottom. See `CLAUDE.md`.
 **Summary:** Task 2: added backend/scripts/check_live.py (Phase 0 read-only production check) and offline tests
 
 **Files:** _none in the working tree — already committed?_
+
+---
+
+## 2026-12-07 23:04 IST · `live-foundation`
+
+**Summary:** Task 7 shell: URL range, Login, Old pages nav, phone layout, useApi cache/poll
+
+**Files:** _none in the working tree — already committed?_
+
+---
+
+## 2026-12-07 23:10 IST · `live-foundation`
+
+**Summary:** Phase 0–1 of the Analyst simplification: live reads, admin login, range in URL, Home
+
+**Notes:** Render needs BACKEND_URL and OPS_EXCLUDED_EMAILS before deploy
+
+**Files:** `agent_log.md`
