@@ -49,7 +49,12 @@ export default function Home() {
   if (pnb?.length) lines.push(`Paid, not booked: ${fmtNum(pnb.length)} (${fmtINR(na.paid_not_booked_inr)})`);
   if (stuck?.length) lines.push(`Paid, stuck at TripJack: ${fmtNum(stuck.length)}`);
   if (sn?.over_24h > 0) lines.push(`Tickets waiting over 24 h: ${fmtNum(sn.over_24h)}`);
+  // A check that couldn't be read is said, even when another line shows (money at risk must never vanish silently)
   const naErrors = ["paid_not_booked", "stuck", "support_now"].filter((k) => errors[k]);
+  const naNote = naErrors.length > 0 && (
+    <div className="muted small" title={naErrors.map((k) => `${k}: ${errors[k]}`).join("\n")}>Couldn't read needs-action <Now /></div>
+  );
+  const exclErrors = ["excluded_emails", "excluded_domains"].filter((k) => errors[k]);
 
   // Service line
   const sv = svc.data;
@@ -84,12 +89,11 @@ export default function Home() {
           <div className="card-head"><h2 style={{ color: "var(--bad-text)" }}>Needs action <Now /></h2></div>
           <div style={{ display: "grid", gap: 6 }}>
             {lines.map((l) => <Link key={l} to="/ops/attention">{l} →</Link>)}
+            {naNote}
           </div>
         </section>
       )}
-      {lines.length === 0 && naErrors.length > 0 && (
-        <div className="muted small" title={naErrors.map((k) => `${k}: ${errors[k]}`).join("\n")}>Couldn't read needs-action <Now /></div>
-      )}
+      {lines.length === 0 && naNote}
 
       <Card>
         <div style={{ display: "grid", gap: 8 }}>
@@ -129,7 +133,12 @@ export default function Home() {
         </Card>
       )}
 
-      <div className="muted small">{fmtNum(data.excluded_accounts)} team and test accounts left out</div>
+      <div className="muted small">
+        {fmtNum(data.excluded_accounts)} team and test accounts left out
+        {exclErrors.length > 0 && (
+          <span title={exclErrors.map((k) => `${k}: ${errors[k]}`).join("\n")}> (some exclusions couldn't be applied)</span>
+        )}
+      </div>
     </div>
   );
 }
