@@ -384,3 +384,18 @@ def test_spa_never_serves_files_outside_dist(tmp_path):
     assert c.get("/app.js").text == "ASSET"
     assert c.get("/nope").text == "SHELL"
     assert c.get("/").text == "SHELL"
+
+
+def test_spa_serves_the_shell_for_a_nul_byte(tmp_path):
+    from pathlib import Path
+
+    from fastapi import FastAPI
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("SHELL")
+    assert Path(api.serve_spa(dist, "a\x00b").path) == (dist / "index.html").resolve()
+    mini = FastAPI()
+    mini.add_api_route("/{path:path}", lambda path: api.serve_spa(dist, path))
+    r = TestClient(mini).get("/a%00b")
+    assert r.status_code == 200 and r.text == "SHELL"

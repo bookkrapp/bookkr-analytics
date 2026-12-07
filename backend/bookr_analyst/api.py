@@ -679,8 +679,11 @@ DIST = PROJECT_ROOT / "frontend" / "dist"
 def serve_spa(dist: Path, path: str):
     """A built file when `path` names one inside `dist`, else the app shell. Never a file outside `dist`."""
     root = dist.resolve()
-    f = (root / path).resolve()
-    if path and f.is_relative_to(root) and f.is_file():
+    try:
+        f = (root / path).resolve()
+    except ValueError:  # e.g. a NUL byte in the URL: no file has that name
+        f = None
+    if path and f is not None and f.is_relative_to(root) and f.is_file():
         return FileResponse(f)
     # never cache the app shell: after a rebuild the browser must pick up the new asset names
     return FileResponse(root / "index.html", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
