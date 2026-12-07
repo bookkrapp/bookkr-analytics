@@ -244,3 +244,101 @@ def test_urllib_http_round_trip_and_errors():
         srv.shutdown()
     with pytest.raises(BackendUnreachable):
         auth.UrllibHttp("http://127.0.0.1:1").post("/x", {})
+
+
+# Review fixes -----------------------------------------------------------------
+
+
+def test_parallel_verification_refreshes_once():
+    import threading
+    import time
+
+    class Rotating(FakeBackend):
+        def __init__(self):
+            super().__init__()
+            self.good, self.refreshes = "A1", 0
+
+        def post(self, path, body):
+            if path == "/v1/admin/auth/refresh":
+                time.sleep(0.05)
+                self.refreshes += 1
+                if body["refreshToken"] != "R1" or self.refreshes > 1:
+                    return 401, {}  # a rotated refresh token cannot be used twice
+                self.good = "A2"
+                return 200, {"data": {"accessToken": "A2", "refreshToken": "R2"}}
+            if path == "/v1/admin/auth/login":
+                return 200, {"data": {"accessToken": "A1", "refreshToken": "R1"}}
+            return 200, {}
+
+        def get(self, path, bearer):
+            time.sleep(0.02)
+            return 200 if bearer == self.good else 401
+
+    b = Rotating()
+    a = AdminAuth(b)
+    sid = login(a)["id"]
+    b.good = "A2"  # the access token expired
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(a.is_valid(sid, 1100.0))) for _ in range(6)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert results == [True] * 6
+    assert b.refreshes == 1
+
+
+def test_5xx_at_login_is_backend_down_and_not_a_failure():
+    class Five(FakeBackend):
+        def post(self, path, body):
+            return (503, {}) if self.login_ok is False else super().post(path, body)
+
+    b = Five(login_ok=False)
+    a = AdminAuth(b)
+    for _ in range(10):
+        with pytest.raises(BackendUnreachable):
+            login(a)
+    b.login_ok = True
+    assert "id" in login(a)
+
+
+def test_5xx_endpoint_is_503(monkeypatch):
+    class Five(FakeBackend):
+        def post(self, path, body):
+            return 502, {}
+
+    monkeypatch.setattr(auth, "_auth", AdminAuth(Five()))
+    r = TestClient(api.app).post("/api/auth/login", json={"email": "a@b.c", "password": "pw"})
+    assert r.status_code == 503
+
+
+def test_any_2xx_counts_as_success():
+    class Created(FakeBackend):
+        def post(self, path, body):
+            status, data = super().post(path, body)
+            return (201, data) if status == 200 else (status, data)
+
+        def get(self, path, bearer):
+            return 204 if bearer == "A2" else 401
+
+    a = AdminAuth(Created())
+    sid = login(a)["id"]
+    assert a.is_valid(sid, 1061.0)  # 401 -> refresh answers 201 -> /me answers 204
+    assert a._sessions[sid]["verifiedAt"] == 1061.0
+
+
+def test_spa_never_serves_files_outside_dist(tmp_path):
+    from fastapi import FastAPI
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("SHELL")
+    (dist / "app.js").write_text("ASSET")
+    (tmp_path / "secret.txt").write_text("SECRET")
+    mini = FastAPI()
+    mini.add_api_route("/{path:path}", lambda path: api.serve_spa(dist, path))
+    c = TestClient(mini)
+    for url in ("/..%2Fsecret.txt", "/%2e%2e/secret.txt", "/..%2F..%2Fsecret.txt"):
+        r = c.get(url)
+        assert "SECRET" not in r.text, url
+    assert c.get("/app.js").text == "ASSET"
+    assert c.get("/nope").text == "SHELL"
+    assert c.get("/").text == "SHELL"

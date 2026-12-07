@@ -31,6 +31,10 @@ TIMEOUT_S = 15
 OPEN_PATHS = ("/api/health", "/api/auth/login")
 
 
+def _ok(status: int) -> bool:
+    return 200 <= status < 300
+
+
 class BackendUnreachable(RuntimeError):
     """Bookkr's backend could not be reached (connection error or timeout)."""
 
@@ -91,7 +95,9 @@ class AdminAuth:
             if self._locked_out(ip, now):
                 return {"error": "locked"}
         status, body = self._http.post("/v1/admin/auth/login", {"email": email, "password": password})
-        data = body.get("data") if status == 200 else None
+        if status >= 500:  # behind a proxy "backend down" arrives as 502/503: not a wrong password
+            raise BackendUnreachable(f"HTTP {status}")
+        data = body.get("data") if _ok(status) else None
         if not isinstance(data, dict) or not data.get("accessToken"):
             with self._lock:
                 self._note_failure(ip, now)
@@ -100,12 +106,13 @@ class AdminAuth:
         with self._lock:
             self._failures.pop(ip, None)
             self._sessions[sid] = {"accessToken": data["accessToken"], "refreshToken": data.get("refreshToken"),
-                                   "expiresAt": now + SESSION_S, "verifiedAt": now}
+                                   "expiresAt": now + SESSION_S, "verifiedAt": now,
+                                   "verify": threading.Lock()}
         return {"id": sid}
 
     def _refresh(self, session: dict) -> bool:
         status, body = self._http.post("/v1/admin/auth/refresh", {"refreshToken": session["refreshToken"]})
-        data = body.get("data") if status == 200 else None
+        data = body.get("data") if _ok(status) else None
         if not isinstance(data, dict) or not data.get("accessToken"):
             return False
         session["accessToken"], session["refreshToken"] = data["accessToken"], data.get("refreshToken")
@@ -122,20 +129,29 @@ class AdminAuth:
                 return False
             if now - session["verifiedAt"] < VERIFY_S:
                 return True
-            token = session["accessToken"]
-        try:
-            status = self._http.get("/v1/admin/auth/me", token)
-            if status == 401 and self._refresh(session):
-                status = self._http.get("/v1/admin/auth/me", session["accessToken"])
-        except BackendUnreachable:
-            return True  # a backend outage must not lock you out of the page that reports it
-        with self._lock:
-            if status in (401, 403):
-                self._sessions.pop(sid, None)
-                return False
-            if status == 200:
-                session["verifiedAt"] = now
-        return True
+            verify = session["verify"]
+        # One verification per session at a time: parallel requests wait, then see the fresh verifiedAt.
+        # (Several refreshes with one rotating refresh token would log the user out.)
+        with verify:
+            with self._lock:
+                if self._sessions.get(sid) is not session:
+                    return False
+                if now - session["verifiedAt"] < VERIFY_S:
+                    return True
+                token = session["accessToken"]
+            try:
+                status = self._http.get("/v1/admin/auth/me", token)
+                if status == 401 and self._refresh(session):
+                    status = self._http.get("/v1/admin/auth/me", session["accessToken"])
+            except BackendUnreachable:
+                return True  # a backend outage must not lock you out of the page that reports it
+            with self._lock:
+                if status in (401, 403):
+                    self._sessions.pop(sid, None)
+                    return False
+                if _ok(status):
+                    session["verifiedAt"] = now
+            return True
 
     def logout(self, sid: str | None) -> None:
         with self._lock:

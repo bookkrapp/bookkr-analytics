@@ -669,6 +669,18 @@ app.include_router(_ops_router)
 # Static frontend ------------------------------------------------------------
 
 DIST = PROJECT_ROOT / "frontend" / "dist"
+
+
+def serve_spa(dist: Path, path: str):
+    """A built file when `path` names one inside `dist`, else the app shell. Never a file outside `dist`."""
+    root = dist.resolve()
+    f = (root / path).resolve()
+    if path and f.is_relative_to(root) and f.is_file():
+        return FileResponse(f)
+    # never cache the app shell: after a rebuild the browser must pick up the new asset names
+    return FileResponse(root / "index.html", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+
+
 if DIST.exists():
     app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
 
@@ -676,8 +688,4 @@ if DIST.exists():
     def spa(path: str):
         if path.startswith("api/"):
             raise HTTPException(404)
-        f = DIST / path
-        if path and f.is_file():
-            return FileResponse(f)
-        # never cache the app shell: after a rebuild the browser must pick up the new asset names
-        return FileResponse(DIST / "index.html", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+        return serve_spa(DIST, path)
