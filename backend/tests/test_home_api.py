@@ -9,6 +9,7 @@ from bookr_analyst import api, auth, home_api, live
 from bookr_analyst.ranges import parse_range
 
 NOW = datetime(2026, 12, 7, 10, 0, 0)
+REAL_TRANSACTION = live.transaction
 PREV_START = parse_range("7d", None, None, NOW).prev_start
 
 
@@ -163,3 +164,60 @@ def test_previous_window_signup_methods_failure_reduces_signups(env):
     assert set(body["signups"]) == {"accounts"}
     assert body["signups"]["accounts"]["value"] == 4
     assert "signup_methods" in body["errors"]
+
+
+class LivePg:
+    """A production connection for the real live.transaction(); `lose()` is the server dropping it."""
+
+    def __init__(self, stale=False):
+        self.closed = self.broken = False
+        self.stale = stale
+
+    def lose(self):
+        self.closed = self.broken = True
+
+    def execute(self, sql, params=()):
+        if self.stale:
+            self.lose()
+        if self.closed:
+            raise psycopg.OperationalError("server closed the connection unexpectedly")
+        return self
+
+    def cursor(self):
+        return self
+
+    def rollback(self):
+        pass
+
+    def close(self):
+        self.closed = True
+
+
+def _real_transaction(monkeypatch, *conns):
+    """Use the real live.transaction() over a fake pool that hands out `conns` in order."""
+    left = list(conns)
+
+    class Pool:
+        @contextmanager
+        def connection(self):
+            yield left.pop(0)
+    monkeypatch.setattr(live, "transaction", REAL_TRANSACTION)
+    monkeypatch.setattr(live, "_get_pool", lambda: Pool())
+
+
+def test_stale_connections_are_503(env, monkeypatch):
+    _real_transaction(monkeypatch, LivePg(stale=True), LivePg(stale=True))
+    r = env.client.get("/api/home")
+    assert r.status_code == 503 and r.json() == {"detail": "Couldn't reach Bookkr's database"}
+
+
+def test_connection_lost_mid_read_is_503(env, monkeypatch):
+    pg = LivePg()
+    _real_transaction(monkeypatch, pg)
+
+    def dies(con, *args):
+        pg.lose()
+        raise psycopg.OperationalError("server closed the connection unexpectedly")
+    monkeypatch.setattr(home_api, "read_products", dies)
+    r = env.client.get("/api/home")
+    assert r.status_code == 503 and r.json() == {"detail": "Couldn't reach Bookkr's database"}

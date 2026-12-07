@@ -74,3 +74,164 @@ def test_excluded_partial_result_is_not_cached(monkeypatch):
     errors = {}
     assert live.excluded(FakeCon(), errors)["ids"] == ["u1", "u4"] and errors == {} and len(calls) == 3
     assert live.excluded(FakeCon(), {})["ids"] == ["u1", "u4"] and len(calls) == 3
+
+
+# transaction(), against a fake pool ------------------------------------------------------------------------
+
+from contextlib import contextmanager  # noqa: E402
+
+import psycopg_pool  # noqa: E402
+import pytest  # noqa: E402
+
+
+class FakePg:
+    """A pooled connection that records what is done to it. `stale` fails the first statement, as a connection
+    Neon dropped while it sat in the pool does."""
+
+    def __init__(self, log, stale=False):
+        self.read_only = False
+        self.log, self.stale = log, stale
+        self.closed = self.broken = False
+
+    def __setattr__(self, name, value):
+        if name == "read_only" and "log" in self.__dict__:
+            self.log.append(("read_only", value))
+        object.__setattr__(self, name, value)
+
+    def lose(self):
+        """The server drops the connection."""
+        self.closed = self.broken = True
+
+    def execute(self, sql, params=()):
+        if self.closed:
+            raise psycopg.OperationalError("the connection is closed")
+        if self.stale:
+            self.lose()
+            raise psycopg.OperationalError("server closed the connection unexpectedly")
+        self.log.append(("execute", sql))
+        return self
+
+    def cursor(self):
+        return self
+
+    def rollback(self):
+        if self.closed:
+            raise psycopg.OperationalError("the connection is closed")
+        self.log.append(("rollback",))
+
+    def close(self):
+        self.log.append(("close",))
+        self.closed = True
+
+
+class FakePool:
+    """Hands out the given connections in order; `busy` makes every wait time out."""
+
+    def __init__(self, *conns, busy=False):
+        self.conns, self.busy = list(conns), busy
+
+    @contextmanager
+    def connection(self):
+        if self.busy:
+            raise psycopg_pool.PoolTimeout("couldn't get a connection after 10.00 sec")
+        yield self.conns.pop(0)
+
+
+@pytest.fixture
+def pool(monkeypatch):
+    def use(*conns, busy=False):
+        p = FakePool(*conns, busy=busy)
+        monkeypatch.setattr(live, "_get_pool", lambda: p)
+        return p
+    return use
+
+
+def test_transaction_is_read_only_with_timeout_and_rolled_back(pool):
+    log = []
+    pg = FakePg(log)
+    pool(pg)
+    with live.transaction() as con:
+        assert con.pg is pg
+        con.execute("SELECT 1")
+    assert log == [("read_only", True), ("execute", "SET LOCAL statement_timeout = '8s'"),
+                   ("execute", "SELECT 1"), ("rollback",)]
+
+
+def test_transaction_rolls_back_when_the_caller_raises(pool):
+    log = []
+    pool(FakePg(log))
+    with pytest.raises(ValueError):
+        with live.transaction():
+            raise ValueError("boom")
+    assert log[-1] == ("rollback",)
+
+
+def test_stale_connection_is_closed_and_a_fresh_one_used(pool):
+    log1, log2 = [], []
+    fresh = FakePg(log2)
+    pool(FakePg(log1, stale=True), fresh)
+    with live.transaction() as con:
+        assert con.pg is fresh
+    assert log1 == [("read_only", True), ("close",)]
+    assert log2 == [("read_only", True), ("execute", "SET LOCAL statement_timeout = '8s'"), ("rollback",)]
+
+
+def test_busy_pool_is_live_unavailable(pool):
+    pool(busy=True)
+    with pytest.raises(live.LiveUnavailable, match="busy"):
+        with live.transaction():
+            pass
+
+
+def test_pool_timeout_from_the_callers_code_is_not_reported_as_busy(pool):
+    pool(FakePg([]))
+    with pytest.raises(psycopg_pool.PoolTimeout):
+        with live.transaction():
+            raise psycopg_pool.PoolTimeout("the analyst pool")
+
+
+def test_two_stale_connections_are_live_unavailable(pool):
+    pool(FakePg([], stale=True), FakePg([], stale=True))
+    with pytest.raises(live.LiveUnavailable, match="Couldn't reach Bookkr's database") as e:
+        with live.transaction():
+            pass
+    assert isinstance(e.value.__cause__, psycopg.OperationalError)
+
+
+def test_connection_lost_inside_a_section_is_live_unavailable(pool):
+    pg = FakePg([])
+    pool(pg)
+
+    def dies():
+        pg.lose()
+        raise psycopg.OperationalError("server closed the connection unexpectedly")
+
+    errors = {}
+    with pytest.raises(live.LiveUnavailable, match="Couldn't reach Bookkr's database"):
+        with live.transaction() as con:
+            live.section(con, "bookings", dies, errors)
+    assert errors == {}
+
+
+def test_connection_lost_between_sections_is_live_unavailable(pool):
+    pg = FakePg([])
+    pool(pg)
+    with pytest.raises(live.LiveUnavailable):
+        with live.transaction() as con:
+            pg.lose()
+            live.section(con, "bookings", lambda: 1, {})
+
+
+def test_statement_timeout_in_a_section_keeps_the_transaction(pool):
+    log = []
+    pool(FakePg(log))
+
+    def slow():
+        raise psycopg.errors.QueryCanceled("canceling statement due to statement timeout")
+
+    errors = {}
+    with live.transaction() as con:
+        assert live.section(con, "funnel", slow, errors) is None
+        assert live.section(con, "bookings", lambda: 5, errors) == 5
+    assert errors == {"funnel": "Took too long to read (over 8 s)."}
+    assert ("execute", "ROLLBACK TO SAVEPOINT live_section") in log and log[-1] == ("rollback",)

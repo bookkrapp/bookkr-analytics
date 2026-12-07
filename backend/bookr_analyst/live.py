@@ -30,7 +30,17 @@ _NOT_READABLE = {"42501", "42P01", "42883", "42703", "3F000"}
 
 
 class LiveUnavailable(RuntimeError):
-    """The live database can't be used right now (not configured, or every connection is busy)."""
+    """The live database can't be used right now (not configured, every connection busy, or the connection lost)."""
+
+
+BUSY = "Bookkr's database is busy, try again in a moment"
+UNREACHABLE = "Couldn't reach Bookkr's database"
+
+
+def _connection_lost(pg) -> bool:
+    """The connection itself is gone, as opposed to one statement failing on a live connection. A statement timeout
+    (QueryCanceled) is also an OperationalError, but leaves the connection open."""
+    return pg is not None and (pg.closed or pg.broken)
 
 
 _pool: ConnectionPool | None = None
@@ -51,12 +61,18 @@ def _get_pool() -> ConnectionPool:
 
 @contextmanager
 def transaction():
-    """One read-only transaction on production with a statement timeout. Always rolled back."""
+    """One read-only transaction on production with a statement timeout. Always rolled back.
+
+    Raises LiveUnavailable when no connection frees up within the pool timeout, or when the connection is lost (stale
+    twice in a row at the start, or dropped during the reads).
+    """
     pool = _get_pool()
     last_error: Exception | None = None
     for _ in range(2):
+        acquired = False
         try:
             with pool.connection() as pg:
+                acquired = True
                 try:
                     pg.read_only = True
                     pg.execute(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT}'")
@@ -65,22 +81,34 @@ def transaction():
                     pg.close()
                     continue
                 try:
-                    yield db.Con(pg)
-                finally:
-                    if not pg.closed:
-                        pg.rollback()
+                    try:
+                        yield db.Con(pg)
+                    finally:
+                        if not pg.closed:
+                            pg.rollback()
+                except psycopg.OperationalError as e:
+                    if _connection_lost(pg):
+                        raise LiveUnavailable(UNREACHABLE) from e
+                    raise
                 return
         except psycopg_pool.PoolTimeout:
-            raise LiveUnavailable("Bookkr's database is busy, try again in a moment") from None
-    raise last_error  # type: ignore[misc]
+            if acquired:  # raised by the caller's own code (e.g. the analyst pool), not by waiting for ours
+                raise
+            raise LiveUnavailable(BUSY) from None
+    raise LiveUnavailable(UNREACHABLE) from last_error
 
 
 def section(con, name: str, read: Callable[[], T], errors: dict[str, str]) -> T | None:
-    """Run `read` inside a savepoint. On failure roll back to it, note a plain reason in `errors[name]`, return None."""
+    """Run `read` inside a savepoint. On failure roll back to it, note a plain reason in `errors[name]`, return None.
+
+    A lost connection is not one section's failure: it is raised, and transaction() turns it into LiveUnavailable.
+    """
     con.execute("SAVEPOINT live_section")
     try:
         value = read()
     except Exception as e:  # noqa: BLE001 - any failure blanks only this section
+        if _connection_lost(getattr(con, "pg", None)):
+            raise
         con.execute("ROLLBACK TO SAVEPOINT live_section")
         sqlstate = getattr(e, "sqlstate", None)
         if sqlstate in _NOT_READABLE:
