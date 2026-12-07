@@ -1,0 +1,135 @@
+// Home: the live board. Bookings, sign-ups and tickets follow the range picker; "now" numbers ignore it.
+import { Link, useNavigate } from "react-router-dom";
+import { useApi } from "../api";
+import { Card, ErrorBox, KpiC, Loading, TimeLines } from "../components";
+import type { Cmp } from "../components";
+import { fmtINR, fmtNum } from "../format";
+import { age } from "./NeedsAction";
+
+const Now = () => <span className="tag">now</span>;
+const num = (c: Cmp) => (c?.value == null ? 0 : c.value);
+/** "Updated 14:32:05": read_at is UTC, shown in IST. */
+const updatedAt = (s?: string) =>
+  s ? new Date(s).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
+
+export default function Home() {
+  const nav = useNavigate();
+  const { data, error, loading } = useApi("/api/home", {}, { pollMs: 60000 });
+  // slow-ish and cached server-side; its own request so it never holds up the rest of Home
+  const svc = useApi("/api/services", {}, { useDays: false, pollMs: 60000 });
+
+  if (error && !data) return <ErrorBox error={error} />;
+  if (loading && !data) return <Loading />;
+  if (!data) return null;
+
+  const errors: Record<string, string> = data.errors ?? {};
+  const { bookings, signups, support, support_now: sn, needs_action: na, live, daily } = data;
+
+  /** A tile whose section couldn't be read: "—", a reason in the title, and a plain sub. */
+  const broken = (label: string, section: string, to: string) => (
+    <div title={errors[section]} key={label}>
+      <KpiC label={label} n={null} sub="Couldn't read this" onClick={() => nav(to)} />
+    </div>
+  );
+  const bookingTile = (label: string, kind: "flights" | "hotels") => {
+    const b = bookings?.[kind];
+    if (!b) return broken(label, "bookings", "/overview/bookings");
+    return <KpiC key={label} label={label} n={b.confirmed} fmt={fmtNum} sub={`GBV ${fmtINR(b.gbv?.value)}`} onClick={() => nav("/overview/bookings")} />;
+  };
+  const signupSub = () => {
+    if (errors.signup_methods || !signups.email) return "Breakdown couldn't be read";
+    const v = (c: Cmp) => fmtNum(c?.value ?? 0);
+    return `Email ${v(signups.email)} · Google ${v(signups.google)} · Apple ${v(signups.apple)} · Guests ${v(signups.guests)}`;
+  };
+
+  // Needs action: only lines with something in them
+  const pnb = na?.paid_not_booked ?? null;
+  const stuck = na?.stuck ?? null;
+  const lines: string[] = [];
+  if (pnb?.length) lines.push(`Paid, not booked: ${fmtNum(pnb.length)} (${fmtINR(na.paid_not_booked_inr)})`);
+  if (stuck?.length) lines.push(`Paid, stuck at TripJack: ${fmtNum(stuck.length)}`);
+  if (sn?.over_24h > 0) lines.push(`Tickets waiting over 24 h: ${fmtNum(sn.over_24h)}`);
+  const naErrors = ["paid_not_booked", "stuck", "support_now"].filter((k) => errors[k]);
+
+  // Service line
+  const sv = svc.data;
+  const bad = sv ? sv.rows.filter((r: any) => r.status !== "up") : [];
+
+  const act = live?.active_now?.accounts, actG = live?.active_now?.guests;
+  const wk = live?.users?.accounts?.week;
+  const chart = daily && daily.length >= 2 ? daily : null;
+
+  return (
+    <div style={{ display: "grid", gap: 14 }}>
+      <div className="muted small">
+        {data.range?.label} · Updated {updatedAt(data.read_at)}
+      </div>
+
+      <div className="kpis">
+        {bookingTile("Flights confirmed", "flights")}
+        {bookingTile("Hotels confirmed", "hotels")}
+        {signups
+          ? <KpiC label="New sign-ups" n={signups.accounts} fmt={fmtNum} sub={signupSub()} onClick={() => nav("/growth/signups")} />
+          : broken("New sign-ups", "signups", "/growth/signups")}
+        {support
+          ? <KpiC label="Support tickets raised" n={support.raised} fmt={fmtNum} onClick={() => nav("/ops/support")}
+              sub={sn
+                ? <>Open {fmtNum(sn.open)} · Awaiting reply {fmtNum(sn.awaiting)}{sn.oldest_wait_min != null ? ` (oldest ${age(sn.oldest_wait_min)})` : ""} <Now /></>
+                : "Open and waiting counts couldn't be read"} />
+          : broken("Support tickets raised", "support", "/ops/support")}
+      </div>
+
+      {lines.length > 0 && (
+        <section className="card" style={{ borderColor: "var(--critical)" }}>
+          <div className="card-head"><h2 style={{ color: "var(--bad-text)" }}>Needs action <Now /></h2></div>
+          <div style={{ display: "grid", gap: 6 }}>
+            {lines.map((l) => <Link key={l} to="/ops/attention">{l} →</Link>)}
+          </div>
+        </section>
+      )}
+      {lines.length === 0 && naErrors.length > 0 && (
+        <div className="muted small" title={naErrors.map((k) => `${k}: ${errors[k]}`).join("\n")}>Couldn't read needs-action <Now /></div>
+      )}
+
+      <Card>
+        <div style={{ display: "grid", gap: 8 }}>
+          <div>
+            {sv ? (
+              <Link to="/quality/operations">
+                {sv.overall?.level === "up" ? "All services OK" : <>{sv.overall?.label}{bad.length ? `: ${bad.map((r: any) => r.name).join(", ")}` : ""}</>} <Now />
+              </Link>
+            ) : svc.error ? <span className="muted">Service status unavailable <Now /></span> : <span className="muted">Checking services… <Now /></span>}
+          </div>
+          <div>
+            {live?.active_now
+              ? <>Active now: {fmtNum(act?.total)} accounts · {fmtNum(actG?.total)} guests <Now /></>
+              : <span className="muted" title={errors.active_now}>Active now: couldn't read this <Now /></span>}
+          </div>
+          <div>
+            {live?.users
+              ? <>Today {fmtNum(num(live.users.accounts?.today))} (yesterday {fmtNum(num(live.users.accounts?.yesterday))}) <Now /></>
+              : <span className="muted" title={errors.users}>Today: couldn't read this <Now /></span>}
+          </div>
+          {wk && (
+            <div>
+              This week {fmtNum(num(wk))}{wk.change ? ` (${wk.change} vs the week before)` : ""} <Now />
+            </div>
+          )}
+        </div>
+      </Card>
+
+      {chart && (
+        <Card title="Daily">
+          <TimeLines data={chart} x="day" height={220}
+            series={[
+              { key: "flights", label: "Flights", color: "var(--series-1)" },
+              { key: "hotels", label: "Hotels", color: "var(--series-2)" },
+              { key: "signups", label: "Sign-ups", color: "var(--series-3)" },
+            ]} />
+        </Card>
+      )}
+
+      <div className="muted small">{fmtNum(data.excluded_accounts)} team and test accounts left out</div>
+    </div>
+  );
+}

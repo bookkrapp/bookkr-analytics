@@ -3,7 +3,6 @@ import { NavLink, Navigate, Route, Routes, useLocation, useParams } from "react-
 import { apiFetch, clearApiCache, getJSON } from "./api";
 import { PRESETS, useFilters } from "./filters";
 import { NAV, NAV_NEW } from "./nav";
-import { Card } from "./components";
 import Login from "./pages/Login";
 import Overview from "./pages/Overview";
 import Funnel from "./pages/Funnel";
@@ -18,6 +17,7 @@ import FrictionIssue from "./pages/FrictionIssue";
 import Growth from "./pages/Growth";
 import Quality from "./pages/Quality";
 import Tracker from "./pages/Tracker";
+import Home from "./pages/Home";
 
 const MAX_CUSTOM_DAYS = 92;
 /** Today's date in IST (a fixed +05:30), as YYYY-MM-DD. */
@@ -209,7 +209,7 @@ function Shell({ login, onLogout }: { login: boolean; onLogout: () => void }) {
         <main className="content">
           <Routes>
             <Route path="/" element={toHome} />
-            <Route path="/home" element={<Card title="Home">Home loads here in the next step.</Card>} />
+            <Route path="/home" element={<Home />} />
             {/* each dashboard opens on its first sub-page; old links like /friction?tab=queue keep working */}
             {NAV.filter((s) => s.subs.length).map((s) => (
               <Route key={s.path} path={s.path} element={<FirstSub path={s.path} />} />

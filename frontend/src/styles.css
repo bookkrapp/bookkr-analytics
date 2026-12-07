@@ -466,3 +466,4 @@ details.prio-section > summary h3 { display: inline-flex; }
   .g2, .g3 { grid-template-columns: 1fr; }
   .funnel-row { grid-template-columns: 110px 1fr 110px; }
 }
+.tag { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 8px; background: var(--surface-2); color: var(--text-muted); font-size: 10px; line-height: 16px; text-transform: uppercase; letter-spacing: .04em; vertical-align: middle; }
