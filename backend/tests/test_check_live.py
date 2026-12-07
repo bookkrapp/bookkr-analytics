@@ -66,7 +66,7 @@ def test_render_has_the_gate_lines(check_live):
 
 
 def _run(*args):
-    env = {"PATH": "/usr/bin:/bin"}  # no SOURCE_DATABASE_URL, no .env lookup through the environment
+    env = {"PATH": "/usr/bin:/bin", "SOURCE_DATABASE_URL": ""}  # load_dotenv never overrides a set variable, so .env cannot supply a URL
     return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=env,
                           cwd=SCRIPT.parents[1])
 
@@ -76,9 +76,8 @@ def test_help_works():
     assert r.returncode == 0 and "usage" in r.stdout.lower()
 
 
-def test_no_url_exits_2_with_one_line(tmp_path):
+def test_no_url_exits_2_with_one_line():
     r = _run()
-    if "SOURCE_DATABASE_URL is not set" not in r.stderr:
-        pytest.skip("a .env on this machine sets SOURCE_DATABASE_URL")
+    assert "SOURCE_DATABASE_URL is not set" in r.stderr
     assert r.returncode == 2
     assert r.stdout == "" and len(r.stderr.strip().splitlines()) == 1
