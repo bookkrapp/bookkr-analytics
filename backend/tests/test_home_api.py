@@ -9,6 +9,7 @@ from bookr_analyst import api, auth, home_api, live
 from bookr_analyst.ranges import parse_range
 
 NOW = datetime(2026, 12, 7, 10, 0, 0)
+PREV_START = parse_range("7d", None, None, NOW).prev_start
 
 
 class FakeCon:
@@ -20,11 +21,12 @@ class Stubs:
     def __init__(self):
         self.calls = {}
         self.fail = set()
+        self.fail_prev = set()
 
     def make(self, name, fn):
         def stub(con, *args):
             self.calls.setdefault(name, []).append(args)
-            if name in self.fail:
+            if name in self.fail or (name in self.fail_prev and args[0] == PREV_START):
                 raise psycopg.errors.UndefinedTable("missing")
             return fn(args)
         return stub
@@ -146,3 +148,18 @@ def test_live_unavailable_503(env, monkeypatch):
     monkeypatch.setattr(live, "transaction", busy)
     r = env.client.get("/api/home")
     assert r.status_code == 503 and r.json() == {"detail": "Bookkr's database is busy, try again in a moment"}
+
+
+def test_previous_window_bookings_failure_is_reported(env):
+    env.fail_prev.add("products")
+    body = env.client.get("/api/home?range=7d").json()
+    assert body["bookings"]["flights"]["confirmed"] == {"value": 3, "prev": None, "change": None}
+    assert body["errors"]["bookings"].startswith("Not readable yet")
+
+
+def test_previous_window_signup_methods_failure_reduces_signups(env):
+    env.fail_prev.add("methods")
+    body = env.client.get("/api/home?range=7d").json()
+    assert set(body["signups"]) == {"accounts"}
+    assert body["signups"]["accounts"]["value"] == 4
+    assert "signup_methods" in body["errors"]

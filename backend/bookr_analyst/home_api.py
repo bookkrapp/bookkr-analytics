@@ -22,7 +22,7 @@ def utcnow() -> datetime:
 
 
 def _read_window(con, errors, start, end, ids):
-    """The range sections for one window. `errors` is {} for the previous window, whose failures aren't reported."""
+    """The range sections for one window. `errors` collects failures."""
     def sec(name, read):
         return live.section(con, name, lambda: read(con, start, end, ids), errors)
     return {"bookings": sec("bookings", read_products), "signups": sec("signups", read_signups),
@@ -38,7 +38,10 @@ def _compute(r: Range, now: datetime) -> dict:
     with live.transaction() as con:
         ids = live.excluded(con, errors)["ids"]
         cur = _read_window(con, errors, r.start, r.end, ids)
-        prev = _read_window(con, {}, r.prev_start, r.prev_end, ids)
+        prev_errors: dict[str, str] = {}
+        prev = _read_window(con, prev_errors, r.prev_start, r.prev_end, ids)
+        for name, message in prev_errors.items():  # a previous-window failure still explains the missing change
+            errors.setdefault(name, message)
         daily = None
         if r.preset not in ("today", "yesterday"):
             daily = live.section(con, "daily", lambda: read_daily(con, r.start, r.end, ids), errors)
