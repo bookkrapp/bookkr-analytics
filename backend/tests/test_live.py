@@ -57,3 +57,20 @@ def test_excluded_keeps_env_ids_when_lookup_fails(monkeypatch):
     monkeypatch.setattr(live, "_env_ids", lambda: ("u4",))
     live.clear_cache(); errors = {}
     assert live.excluded(FakeCon(), errors)["ids"] == ["u4"] and "excluded_emails" in errors
+
+def test_excluded_partial_result_is_not_cached(monkeypatch):
+    calls = []
+    def flaky(con): calls.append(1); raise psycopg.errors.UndefinedFunction("no ops.user_ids_for_emails")
+    monkeypatch.setattr(live, "_ids_for_emails", flaky)
+    monkeypatch.setattr(live, "_ids_for_domains", lambda con: [])
+    monkeypatch.setattr(live, "_env_ids", lambda: ("u4",))
+    live.clear_cache()
+    for n in (1, 2):
+        errors = {}
+        assert live.excluded(FakeCon(), errors)["ids"] == ["u4"]
+        assert "excluded_emails" in errors and len(calls) == n
+    def ok(con): calls.append(1); return ["u1"]
+    monkeypatch.setattr(live, "_ids_for_emails", ok)
+    errors = {}
+    assert live.excluded(FakeCon(), errors)["ids"] == ["u1", "u4"] and errors == {} and len(calls) == 3
+    assert live.excluded(FakeCon(), {})["ids"] == ["u1", "u4"] and len(calls) == 3

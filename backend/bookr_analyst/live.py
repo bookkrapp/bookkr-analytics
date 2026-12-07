@@ -99,17 +99,25 @@ _cache: dict[str, tuple[float, object]] = {}
 _cache_lock = threading.Lock()
 
 
-def cached(key: str, ttl_s: float, compute: Callable[[], T]) -> T:
-    now = time.monotonic()
+def _cache_get(key: str):
     with _cache_lock:
         hit = _cache.get(key)
-        if hit and hit[0] > now:
-            return hit[1]  # type: ignore[return-value]
-    value = compute()
+        return hit[1] if hit and hit[0] > time.monotonic() else None
+
+
+def _cache_put(key: str, ttl_s: float, value) -> None:
     with _cache_lock:
         _cache[key] = (time.monotonic() + ttl_s, value)
         if len(_cache) > _CACHE_MAX_KEYS:
             del _cache[min(_cache, key=lambda k: _cache[k][0])]
+
+
+def cached(key: str, ttl_s: float, compute: Callable[[], T]) -> T:
+    hit = _cache_get(key)
+    if hit is not None:
+        return hit  # type: ignore[return-value]
+    value = compute()
+    _cache_put(key, ttl_s, value)
     return value
 
 
@@ -138,13 +146,22 @@ def _ids_for_domains(con) -> list[str]:
 
 
 def excluded(con, errors: dict[str, str]) -> dict:
-    """Team and test accounts left out of every number: {"ids": [...], "accounts": n}. Always a list, never NULL."""
-    def compute() -> dict:
-        ids = set(_env_ids())
-        ids.update(section(con, "excluded_emails", lambda: _ids_for_emails(con), errors) or [])
-        ids.update(section(con, "excluded_domains", lambda: _ids_for_domains(con), errors) or [])
-        return {"ids": sorted(ids), "accounts": len(ids)}
-    return cached("excluded", EXCLUDED_TTL_S, compute)
+    """Team and test accounts left out of every number: {"ids": [...], "accounts": n}. Always a list, never NULL.
+
+    Only a fully successful result is cached; a partial one (a lookup failed) is returned but retried next time.
+    """
+    hit = _cache_get("excluded")
+    if hit is not None:
+        return hit
+    failed: dict[str, str] = {}
+    ids = set(_env_ids())
+    ids.update(section(con, "excluded_emails", lambda: _ids_for_emails(con), failed) or [])
+    ids.update(section(con, "excluded_domains", lambda: _ids_for_domains(con), failed) or [])
+    errors.update(failed)
+    out = {"ids": sorted(ids), "accounts": len(ids)}
+    if not failed:
+        _cache_put("excluded", EXCLUDED_TTL_S, out)
+    return out
 
 
 def not_excluded(column: str) -> str:
