@@ -665,6 +665,10 @@ from .ops_api import router as _ops_router  # noqa: E402  (imports _window and f
 
 app.include_router(_ops_router)
 
+from .home_api import router as _home_router  # noqa: E402
+
+app.include_router(_home_router)
+
 
 # Static frontend ------------------------------------------------------------
 
