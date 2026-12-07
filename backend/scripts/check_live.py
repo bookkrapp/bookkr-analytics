@@ -12,12 +12,15 @@ database is unreachable or busy).
 import argparse
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from bookr_analyst import db, live  # noqa: E402
 from bookr_analyst.config import settings  # noqa: E402
+from bookr_analyst.ranges import parse_range  # noqa: E402
+from bookr_analyst.readers import bookings, payments, support, users  # noqa: E402
 
 # Allow-list of what live queries may read. Keys are qualified table names. User.email, passwordHash and phone are
 # only tested in WHERE/FILTER, never selected.
@@ -300,17 +303,66 @@ def render(report: dict) -> str:
     return "\n".join(L) + "\n"
 
 
+# ---- --readers: run every Home reader for today and 30d ----
+
+def _readers(rng, now, excluded) -> dict:
+    """name -> zero-argument-after-con callable. Window readers take the range, live ones take `now`."""
+    window = (rng.start, rng.end, excluded)
+    return {
+        "products": lambda con: bookings.read_products(con, *window),
+        "daily": lambda con: bookings.read_daily(con, *window),
+        "signups": lambda con: users.read_signups(con, *window),
+        "signup_methods": lambda con: users.read_signup_methods(con, *window),
+        "active_people": lambda con: users.read_active_people(con, *window),
+        "raised": lambda con: support.read_raised(con, *window),
+        "user_counts": lambda con: users.read_user_counts(con, now, excluded),
+        "support_now": lambda con: support.read_support_now(con, now, excluded),
+        "paid_not_booked": lambda con: payments.read_paid_not_booked(con, now, excluded),
+        "stuck": lambda con: payments.read_stuck(con, now, excluded),
+    }
+
+
+def _show(value) -> str:
+    """Numbers as they are; a list as its row count only (never ids)."""
+    return f"{len(value)} rows" if isinstance(value, list) else str(value)
+
+
+def run_readers(con) -> tuple[str, bool]:
+    """Every reader, for `today` and `30d`, each in its own live.section. Returns (markdown, any_errors)."""
+    errors: dict[str, str] = {}
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    ex = live.excluded(con, errors)["ids"]
+    lines = ["# Live check: Home readers", "", f"excluded accounts: {len(ex)}", ""]
+    for preset in ("today", "30d"):
+        rng = parse_range(preset, None, None, now)
+        lines += [f"## {preset} ({rng.label})", ""]
+        for name, read in _readers(rng, now, ex).items():
+            key = f"{preset}:{name}"
+            t0 = time.perf_counter()
+            value = live.section(con, key, lambda read=read: read(con), errors)
+            ms = round((time.perf_counter() - t0) * 1000)
+            lines.append(f"- {name}: {ms} ms, " + (f"ERROR {errors[key]}" if key in errors else _show(value)))
+        lines.append("")
+    lines += ["## Result", ""] + ([f"- {k}: {v}" for k, v in errors.items()] if errors else ["Every reader ran."])
+    return "\n".join(lines) + "\n", bool(errors)
+
+
 def main(argv: list[str]) -> int:
-    argparse.ArgumentParser(description="Check that the read-only production login can read what the live pages need. "
-                                        "Markdown report on stdout. Exit 0 ok, 1 something missing, 2 could not run."
-                            ).parse_args(argv)
+    ap = argparse.ArgumentParser(description="Check that the read-only production login can read what the live pages need. "
+                                             "Markdown report on stdout. Exit 0 ok, 1 something missing, 2 could not run.")
+    ap.add_argument("--readers", action="store_true",
+                    help="instead, run every Home reader for today and 30d and print timings and numbers")
+    args = ap.parse_args(argv)
     if not settings.source_database_url:
         print("SOURCE_DATABASE_URL is not set. Put the read-only login in .env (see .env.example) and run again.",
               file=sys.stderr)
         return 2
     try:
         with live.transaction() as con:
-            report = build_report(con)
+            if args.readers:
+                text, failed = run_readers(con)
+            else:
+                report = build_report(con)
     except live.LiveUnavailable as e:
         print(f"Cannot use the live database: {e}", file=sys.stderr)
         return 2
@@ -318,6 +370,9 @@ def main(argv: list[str]) -> int:
         print(f"Could not connect to the live database ({type(e).__name__}).", file=sys.stderr)
         return 2
     sys.stdout.reconfigure(encoding="utf-8")
+    if args.readers:
+        sys.stdout.write(text)
+        return 1 if failed else 0
     sys.stdout.write(render(report))
     return 1 if missing_items(report) else 0
 
