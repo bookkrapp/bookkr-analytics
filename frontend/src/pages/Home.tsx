@@ -68,8 +68,10 @@ export default function Home() {
   const sv = svc.data;
   const bad = sv ? (sv.rows ?? []).filter((r: any) => r.status !== "up") : [];
 
+  // accounts and guests apart (spec 5.1)
   const act = live?.active_now?.accounts, actG = live?.active_now?.guests;
-  const wk = live?.users?.accounts?.week;
+  const ua = live?.users?.accounts, ug = live?.users?.guests;
+  const wk = ua?.week, wkG = ug?.week;
   const chart = daily && daily.length >= 2 ? daily : null;
 
   return (
@@ -119,12 +121,12 @@ export default function Home() {
           </div>
           <div>
             {live?.users
-              ? <>Today {fmtNum(live.users.accounts?.today ?? 0)} (yesterday {fmtNum(live.users.accounts?.yesterday ?? 0)}) <Now /></>
+              ? <>Today {fmtNum(ua?.today ?? 0)} accounts · {fmtNum(ug?.today ?? 0)} guests (yesterday {fmtNum(ua?.yesterday ?? 0)} accounts · {fmtNum(ug?.yesterday ?? 0)} guests) <Now /></>
               : <span className="muted" title={errors.users}>Today: couldn't read this <Now /></span>}
           </div>
-          {wk && (
+          {(wk || wkG) && (
             <div>
-              This week {fmtNum(num(wk))}{wk.change ? ` (${wk.change} vs the week before)` : ""} <Now />
+              This week {fmtNum(num(wk))} accounts{wk?.change ? ` (${wk.change} vs the week before)` : ""} · {fmtNum(num(wkG))} guests{wkG?.change ? ` (${wkG.change})` : ""} <Now />
             </div>
           )}
         </div>
