@@ -502,9 +502,10 @@ Ported from Bookkr Ops (`ops-dashboard/src/auth.js`), replacing the shared passw
 - Rule 1 becomes: `SOURCE_DATABASE_URL` is the live Bookkr database. The API reads it live through the read-only
   `ops_readonly` login (`live.py`: read-only transactions, statement timeout), and the local Friction Finder sync reads
   it in `sync.py`. Never run DDL or DML against it, with any tool.
-- Rule 4 becomes: only masked data leaves the source. Live queries never select personal-data columns; chat text,
-  reasons and card JSON pass through `masking.py`; `User.email` is read only to be shown masked; a new synced column
-  still goes through `masking.py` and `DATA_DICTIONARY.md`.
+- Rule 4 becomes: only masked data leaves the source. Emails, phones, names, traveller details, PNRs and booking
+  request/response JSON are never copied. Live queries never select personal-data columns; `User.email` is only tested
+  in `WHERE`/`FILTER` or, later, shown masked by the API. Chat text, reasons and card JSON pass through `masking.py`; a
+  new synced column still goes through `masking.py` and `DATA_DICTIONARY.md`.
 - The "Where to look" table gains `live.py` and the new page files.
 
 ---

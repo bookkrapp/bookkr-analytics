@@ -38,10 +38,12 @@ files:
 .claude/hooks/agent-log.sh "one-line summary of what you did"
 ```
 
-**4 — Only masked data leaves the source.** Live queries never select
-personal-data columns; chat text, reasons and card JSON pass through
-`masking.py`; `User.email` is read only to be shown masked; a new synced column
-still goes through `masking.py` and `DATA_DICTIONARY.md`.
+**4 — Only masked data leaves the source.** Emails, phones, names, traveller
+details, PNRs and booking request/response JSON are never copied. Live queries
+never select personal-data columns; `User.email` is only tested in `WHERE`/`FILTER`
+or, later, shown masked by the API. Chat text, reasons and card JSON pass through
+`masking.py`; a new synced column still goes through `masking.py` and
+`DATA_DICTIONARY.md`.
 
 **5 — Secrets stay server-side.** `VITE_*` values are inlined into the shipped
 bundle and extractable from a build. Connection strings and `ANTHROPIC_API_KEY`

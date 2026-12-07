@@ -2,7 +2,7 @@
 
 **How we use this file:** at the start of every working session we go through **§2 Waiting on you** and **§1 Rules you gave us** together. Then we update the phase status. New rules or answers from the team go into §1 or §2 the moment they're given, with the date.
 
-Last updated: 2026-11-19
+Last updated: 2026-12-07
 
 ---
 
@@ -59,6 +59,7 @@ Last updated: 2026-11-19
 | 3d | Email the daily / weekly / monthly brief | ⏳ Next |
 | 2 | Ask: text-to-SQL agent | ✅ Built 2026-11-24 (`ask.py`, `/ask` page). Read-only, analyst tables only, logged in `friction.ask_log`. On Render it needs `ANTHROPIC_API_KEY` (the Claude Code login isn't in the container). Save-as-tile: later |
 | 4 | Scheduled reports (Slack/email), incremental sync for production volume | ⏳ Later |
+| S1 | **Simplification, phase 1** (spec 2026-12-07): Home live from production, Bookkr admin login. Follow-on plans 2–7 are written after `live-check-2026-12-07.md`. | ✅ Shipped on branch `live-foundation` (not deployed: Render needs `BACKEND_URL` and `OPS_EXCLUDED_EMAILS` first) |
 
 ## 4. Decisions log
 

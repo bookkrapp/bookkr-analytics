@@ -64,7 +64,7 @@ const GROUPS: { group: string; rows: Row[] }[] = [
     { feature: "Provider traffic rows (success share, avg ms from ProviderCallLog)", old: "Per provider", status: "not", note: "ProviderCallLog doesn't exist in production yet." },
     { feature: "TripJack flights row (judged from real calls only)", old: "Passive row", status: "not", note: "Same: needs ProviderCallLog. Never probed, to protect the look-to-book ratio." },
     { feature: "Excluded accounts (OPS_EXCLUDED_EMAILS)", old: "Exclusion line", status: "had", where: "Top bar › Exclude internal users (INTERNAL_USER_IDS / INTERNAL_EMAIL_DOMAINS)" },
-    { feature: "Login", old: "Bookkr admin login", status: "had", where: "Browser login (BASIC_AUTH_PASSWORD on Render)" },
+    { feature: "Login", old: "Bookkr admin login", status: "had", where: "Bookkr admin login (BACKEND_URL on Render)" },
   ] },
 ];
 
