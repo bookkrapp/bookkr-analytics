@@ -105,3 +105,13 @@ Append-only. Newest at the bottom. See `CLAUDE.md`.
 **Notes:** Render needs BACKEND_URL and OPS_EXCLUDED_EMAILS before deploy
 
 **Files:** `agent_log.md`
+
+---
+
+## 2026-12-07 23:41 IST · `live-foundation`
+
+**Summary:** Phase 0–1 of the Analyst simplification built on branch live-foundation: live read-only production reads, phase 0 check script, Bookkr admin login (and SPA traversal fix), ranges, Home readers/endpoint/page, shell; final review fix wave
+
+**Notes:** Not pushed. Founder runs: check_live.py, check_live.py --readers, /api/home timing, docker build; Render needs BACKEND_URL + OPS_EXCLUDED_EMAILS
+
+**Files:** _none in the working tree — already committed?_
