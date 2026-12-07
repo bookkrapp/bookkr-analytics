@@ -138,7 +138,8 @@ export function DrillDrawer({ spec, onClose }: { spec: DrillSpec | null; onClose
     const qs = new URLSearchParams();
     const params: Record<string, any> = { ...(spec.useRange === false ? {} : rangeParams()), exclude_internal: excludeInternal, ...(spec.params ?? {}) };
     Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== "") qs.set(k, String(v)); });
-    fetch(`${spec.path}?${qs}`).then(async (r) => {
+    fetch(`${spec.path}?${qs}`, { credentials: "same-origin" }).then(async (r) => {
+      if (r.status === 401) window.dispatchEvent(new Event("ba:login"));
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.detail ?? r.statusText);
       setData(d.items ?? d);
@@ -290,6 +291,7 @@ export function Table({ cols, rows, onRow, empty }: {
   if (!rows?.length) return <Empty text={empty} />;
   return (
     <div className="table-wrap">
+      <div className="table-scroll">
       <table>
         <thead>
           <tr>{cols.map((c) => <th key={c.key} className={c.num ? "num" : ""}>{c.label}{c.info && <Info k={c.info} />}</th>)}</tr>
@@ -304,6 +306,7 @@ export function Table({ cols, rows, onRow, empty }: {
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }
