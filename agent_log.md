@@ -61,3 +61,57 @@ Append-only. Newest at the bottom. See `CLAUDE.md`.
 **Notes:** Tested on a local Postgres synced read-only from production on 25 Nov. Shared analyst DB needs one sync for the new tables. Service checks need their env vars on Render.
 
 **Files:** _none in the working tree — already committed?_
+
+---
+
+## 2026-12-07 20:46 IST · `main`
+
+**Summary:** Design doc for simplifying Bookr Analyst: live reads like Bookkr Ops, 7 sections, booking/group drill-downs, Friction issue-level review, Bookkr admin login (docs/superpowers/specs/2026-12-07-analyst-simplification-design.md); no code changed
+
+**Notes:** Awaiting founder approval before writing-plans
+
+**Files:** `docs/superpowers/specs/2026-12-07-analyst-simplification-design.md`
+
+---
+
+## 2026-12-07 21:19 IST · `main`
+
+**Summary:** Implementation plan for phases 0–1 of the Analyst simplification (docs/superpowers/plans/2026-12-07-analyst-live-foundation.md); design doc updated with admin login and masked email; no code changed
+
+**Files:** `agent_log.md`, `docs/superpowers/plans/2026-12-07-analyst-live-foundation.md`, `docs/superpowers/specs/2026-12-07-analyst-simplification-design.md`
+
+---
+
+## 2026-12-07 22:28 IST · `live-foundation`
+
+**Summary:** Task 2: added backend/scripts/check_live.py (Phase 0 read-only production check) and offline tests
+
+**Files:** _none in the working tree — already committed?_
+
+---
+
+## 2026-12-07 23:04 IST · `live-foundation`
+
+**Summary:** Task 7 shell: URL range, Login, Old pages nav, phone layout, useApi cache/poll
+
+**Files:** _none in the working tree — already committed?_
+
+---
+
+## 2026-12-07 23:10 IST · `live-foundation`
+
+**Summary:** Phase 0–1 of the Analyst simplification: live reads, admin login, range in URL, Home
+
+**Notes:** Render needs BACKEND_URL and OPS_EXCLUDED_EMAILS before deploy
+
+**Files:** `agent_log.md`
+
+---
+
+## 2026-12-07 23:41 IST · `live-foundation`
+
+**Summary:** Phase 0–1 of the Analyst simplification built on branch live-foundation: live read-only production reads, phase 0 check script, Bookkr admin login (and SPA traversal fix), ranges, Home readers/endpoint/page, shell; final review fix wave
+
+**Notes:** Not pushed. Founder runs: check_live.py, check_live.py --readers, /api/home timing, docker build; Render needs BACKEND_URL + OPS_EXCLUDED_EMAILS
+
+**Files:** _none in the working tree — already committed?_

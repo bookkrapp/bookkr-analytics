@@ -14,14 +14,14 @@ Plan docs: [PLATFORM_PLAN.md](PLATFORM_PLAN.md) · [DATA_DICTIONARY.md](DATA_DIC
 .\start.ps1
 ```
 Then open **http://localhost:8000**. The first run creates the Python env and builds the UI; if the database has never been synced, the server starts a sync.
-Use the **Refresh data** button (top right) to re-sync from the source database.
+Use the **Refresh data** button (top right) to re-sync from the source database (old pages only: Home reads live and ignores it).
 
 `.env` needs two connection strings (see `.env.example`):
 - `SOURCE_DATABASE_URL`: the Bookkr database, read with a read-only login.
 - `ANALYST_DATABASE_URL`: Bookr Analyst's **own** Neon database. Everything the app stores lives here, so a laptop and the deployed app that use the same value see the same data, reviews and exports. It must not be the source database.
 
 ### Deploy (Render)
-`render.yaml` deploys one Docker web service (`Dockerfile` builds the UI and serves it from the API). Set the same `ANALYST_DATABASE_URL` there. The container keeps no state, so no disk is needed. Set `BASIC_AUTH_PASSWORD` to put the site behind a login.
+`render.yaml` deploys one Docker web service (`Dockerfile` builds the UI and serves it from the API). Set the same `ANALYST_DATABASE_URL` there. The container keeps no state, so no disk is needed. Set `BACKEND_URL` (Bookkr's API) so people sign in with their Bookkr admin account; the app refuses to start on Render without it. Set `OPS_EXCLUDED_EMAILS` too (see "Live data and login").
 Set `FRICTION_DAILY_AT` in **one** place only (normally Render): two servers with the schedule on would both run the daily analysis.
 
 Development mode (hot reload):
@@ -54,8 +54,16 @@ Neon (source)  ──read-only, one REPEATABLE READ snapshot──►  sync.py
 | PII masking | `backend/bookr_analyst/masking.py` |
 | Extract + swap-in | `backend/bookr_analyst/sync.py` |
 | Derived tables & metric definitions | `backend/bookr_analyst/transform.py` |
-| API endpoints | `backend/bookr_analyst/api.py` (`/api/overview`, `/api/funnel`, `/api/ops`, `/api/sessions`, `/api/sessions/{id}`, `/api/meta`, `POST /api/sync`) |
+| API endpoints | `backend/bookr_analyst/api.py` (`/api/overview`, `/api/funnel`, `/api/ops`, `/api/sessions`, `/api/sessions/{id}`, `/api/meta`, `POST /api/sync`); `home_api.py` (`/api/home`, live); `auth.py` (`POST /api/auth/login`, `POST /api/auth/logout`, `/api/auth/me`) |
 | UI pages | `frontend/src/pages/*.tsx` |
+
+### Live data and login
+- **Home reads live.** `GET /api/home` (`home_api.py`, `readers/*`) queries Bookkr's production database through `SOURCE_DATABASE_URL` (`live.py`), not the synced copy. Every read runs in a read-only transaction with an 8 s statement timeout, is rolled back, and uses at most 3 connections. It never selects emails, phones or names; `User.email` is only tested in `WHERE`/`FILTER`.
+- **Cache:** results are cached for 20 s per endpoint and range, so the page can lag production by up to 20 s. A section that cannot be read blanks only its own tile, with the reason; the rest of Home still loads. If the live connections are all busy the API answers 503 after 10 s.
+- **Range** (in the URL): `today` (default), `yesterday`, `7d`, `30d`, `month`, or a custom `from`/`to` (IST dates, `YYYY-MM-DD`) of at most **92 days**, ending no later than today. Days are IST; each tile is compared with the previous period of the same length.
+- **Excluded accounts** are the union of `OPS_EXCLUDED_EMAILS` (comma-separated emails, resolved to user ids on the server), `INTERNAL_USER_IDS` and `INTERNAL_EMAIL_DOMAINS`. They are left out of every live number. Set `OPS_EXCLUDED_EMAILS` on Render before deploying, or team traffic counts as customers.
+- **Login:** the Bookkr admin login, checked through `BACKEND_URL`. With `BACKEND_URL` unset on a laptop there is no login; on Render (`RENDER` set) the app will not start without it. If Bookkr's backend is down at sign-in the page says it could not reach Bookkr; people already signed in stay signed in.
+- **Old pages** (Overview, Funnel, Ops, Users, Conversations, Friction Finder, Ask) still read the synced copy and sit under "Old pages" in the menu. Refresh data, the start-up sync and the Friction scheduler exist for them only.
 
 ### Safety & privacy
 - The sync opens the source connection with `read_only = True` and a `statement_timeout`, so it cannot write. **Still, `.env` currently uses the `neondb_owner` login.** Create the read-only role in [sql/create_readonly_role.sql](sql/create_readonly_role.sql) and swap the connection string. Also reset the owner password, because it was shared in chat.

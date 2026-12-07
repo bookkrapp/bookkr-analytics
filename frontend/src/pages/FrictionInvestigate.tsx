@@ -1,7 +1,7 @@
 // Friction Finder › Code-agent export: the friction log and the investigation brief for the Claude that has the
 // Bookkr codebase. Built from the issue register without any LLM call.
 import { useEffect, useState } from "react";
-import { getJSON } from "../api";
+import { apiFetch, getJSON } from "../api";
 import { Card, ErrorBox, Kpi, Loading, Table } from "../components";
 import { fmtIST, fmtNum } from "../format";
 import { JOURNEY_LABEL } from "../journeys";
@@ -32,7 +32,7 @@ export default function Investigate({ journey }: { journey: string }) {
   const build = async () => {
     setBusy(true); setErr(null);
     try {
-      const res = await fetch("/api/friction/investigation", { method: "POST", headers: { "Content-Type": "application/json" },
+      const res = await apiFetch("/api/friction/investigation", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ journey: journey || undefined, buckets, include_closed: closed }) });
       const d = await res.json();
       if (!res.ok) throw new Error(d.detail ?? res.statusText);

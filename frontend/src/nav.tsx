@@ -75,6 +75,9 @@ export const NAV: Section[] = [
   { path: "/tracker", label: "Feature tracker", icon: "📒", subs: [] },
 ];
 
+/** The new live pages (Home first). Old pages below stay on the synced copy. */
+export const NAV_NEW: Section[] = [{ path: "/home", label: "Home", icon: "🏠", subs: [] }];
+
 export const section = (path: string) => NAV.find((s) => s.path === path)!;
 
 /** The sub-page from the URL (/funnel/:sub), falling back to the first one. */
@@ -85,14 +88,14 @@ export function useSub(path: string): Sub {
 }
 
 function FilterChips({ applies }: { applies: Applies }) {
-  const { rangeLabel, excludeInternal } = useFilters();
+  const { rangeLabel } = useFilters();
   const [sp] = useSearchParams();
   const j = sp.get("journey");
   const chips: ReactNode[] = [];
   if (applies.date) chips.push(<span key="d" className="fchip">📅 {rangeLabel}</span>);
   if (applies.all_time) chips.push(<span key="a" className="fchip muted-chip" title="The date range at the top doesn't apply here">📅 All time (date range not used)</span>);
   if (applies.period) chips.push(<span key="p" className="fchip" title="Pick the period below; the date range at the top doesn't apply here">📅 Period picked below</span>);
-  if (applies.internal) chips.push(<span key="i" className="fchip">👤 Internal users {excludeInternal ? "excluded" : "included"}</span>);
+  if (applies.internal) chips.push(<span key="i" className="fchip">👤 Internal users excluded</span>);
   if (applies.journey) chips.push(<span key="j" className="fchip">🧭 {j ? JOURNEY_LABEL[j] : "All journeys"}</span>);
   if (!chips.length) return null;
   return <div className="fchips"><span className="muted small">Filters on this page:</span>{chips}</div>;

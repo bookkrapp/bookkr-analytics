@@ -1,6 +1,6 @@
 // Ask (phase 2): plain-English questions -> one read-only SQL query on the analytics copy -> answer, table, chart.
 import { useEffect, useRef, useState } from "react";
-import { getJSON } from "../api";
+import { apiFetch, getJSON } from "../api";
 import { Bars, Card, ErrorBox, Table, TimeLines } from "../components";
 import { fmtIST, fmtNum } from "../format";
 
@@ -16,7 +16,7 @@ const EXAMPLES = [
 const STEPS = ["Reading the tables…", "Writing the SQL…", "Running the query…", "Explaining the result…"];
 
 async function post(path: string, body: any) {
-  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const res = await apiFetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.detail ?? res.statusText);
   return data;

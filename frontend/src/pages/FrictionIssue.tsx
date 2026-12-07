@@ -1,7 +1,7 @@
 // One issue from the register: what it is, how often, every affected chat, and its status.
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { getJSON } from "../api";
+import { apiFetch, getJSON } from "../api";
 import { Bars, Card, ErrorBox, Info, Loading, SevBadge, Table } from "../components";
 import { fmtDate, fmtIST } from "../format";
 import { BucketPill, LanePill, TYPE_LABEL } from "../frictionTaxonomy";
@@ -24,7 +24,7 @@ export default function FrictionIssue() {
   const save = async (fields: any) => {
     setSaving(true); setMsg(null);
     try {
-      const res = await fetch(`/api/friction/issues/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" },
+      const res = await apiFetch(`/api/friction/issues/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...fields, by: me }) });
       const d = await res.json();
       if (!res.ok) throw new Error(d.detail ?? res.statusText);

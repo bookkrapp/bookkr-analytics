@@ -6,47 +6,32 @@ Data lives in Postgres (ANALYST_DATABASE_URL), see db.py.
 """
 from __future__ import annotations
 
-import base64
 import contextvars
-import secrets
 import threading
 import traceback
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import auth
 from .config import PROJECT_ROOT, settings
 from .db import connect, is_synced, one, rows
 
-app = FastAPI(title="Bookr Analyst")
+# No /docs, /redoc or /openapi.json: they would sit outside the login (auth.py only guards /api/*)
+app = FastAPI(title="Bookr Analyst", docs_url=None, redoc_url=None, openapi_url=None)
+auth.install(app)
 OFF = int(settings.tz_offset_minutes)
 
-# Optional login for hosted deployments ---------------------------------------
+# Login is the Bookkr admin account when BACKEND_URL is set (auth.py); /api/health stays open ------------------
 
 
 @app.get("/api/health", include_in_schema=False)
 def health():
     return {"ok": True}
 
-
-if settings.basic_auth_password:
-    _expected = f"{settings.basic_auth_user}:{settings.basic_auth_password}".encode()
-
-    @app.middleware("http")
-    async def _basic_auth(request: Request, call_next):
-        if request.url.path != "/api/health":
-            scheme, _, token = request.headers.get("authorization", "").partition(" ")
-            try:
-                given = base64.b64decode(token) if scheme.lower() == "basic" else b""
-            except ValueError:
-                given = b""
-            if not secrets.compare_digest(given, _expected):
-                return Response("Login required", status_code=401,
-                                headers={"WWW-Authenticate": 'Basic realm="Bookr Analyst"'})
-        return await call_next(request)
 
 # Filters --------------------------------------------------------------------
 
@@ -681,10 +666,29 @@ from .ops_api import router as _ops_router  # noqa: E402  (imports _window and f
 
 app.include_router(_ops_router)
 
+from .home_api import router as _home_router  # noqa: E402
+
+app.include_router(_home_router)
+
 
 # Static frontend ------------------------------------------------------------
 
 DIST = PROJECT_ROOT / "frontend" / "dist"
+
+
+def serve_spa(dist: Path, path: str):
+    """A built file when `path` names one inside `dist`, else the app shell. Never a file outside `dist`."""
+    root = dist.resolve()
+    try:
+        f = (root / path).resolve()
+    except ValueError:  # e.g. a NUL byte in the URL: no file has that name
+        f = None
+    if path and f is not None and f.is_relative_to(root) and f.is_file():
+        return FileResponse(f)
+    # never cache the app shell: after a rebuild the browser must pick up the new asset names
+    return FileResponse(root / "index.html", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+
+
 if DIST.exists():
     app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
 
@@ -692,8 +696,4 @@ if DIST.exists():
     def spa(path: str):
         if path.startswith("api/"):
             raise HTTPException(404)
-        f = DIST / path
-        if path and f.is_file():
-            return FileResponse(f)
-        # never cache the app shell: after a rebuild the browser must pick up the new asset names
-        return FileResponse(DIST / "index.html", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+        return serve_spa(DIST, path)

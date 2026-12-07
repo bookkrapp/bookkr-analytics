@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
-import { getJSON } from "./api";
+import { apiFetch, clearApiCache, getJSON } from "./api";
 import { PRESETS, useFilters } from "./filters";
-import { NAV } from "./nav";
+import { NAV, NAV_NEW } from "./nav";
+import Login from "./pages/Login";
 import Overview from "./pages/Overview";
 import Funnel from "./pages/Funnel";
 import Ops from "./pages/Ops";
@@ -16,11 +17,26 @@ import FrictionIssue from "./pages/FrictionIssue";
 import Growth from "./pages/Growth";
 import Quality from "./pages/Quality";
 import Tracker from "./pages/Tracker";
+import Home from "./pages/Home";
+
+const MAX_CUSTOM_DAYS = 92;
+/** Today's date in IST (a fixed +05:30), as YYYY-MM-DD. */
+const istToday = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
 
 /** Date range picker for the top bar: presets, plus Custom with two IST dates. */
 function RangePicker() {
   const { preset, setPreset, custom, setCustom } = useFilters();
   const [draft, setDraft] = useState(custom);
+  const [err, setErr] = useState<string | null>(null);
+  const today = istToday();
+  useEffect(() => setDraft(custom), [custom.from, custom.to]);
+  const apply = () => {
+    if (!draft.from || !draft.to) return;
+    if (draft.from > draft.to) return setErr("From must be before To");
+    if ((Date.parse(draft.to) - Date.parse(draft.from)) / 86400000 + 1 > MAX_CUSTOM_DAYS) return setErr(`Pick at most ${MAX_CUSTOM_DAYS} days`);
+    setErr(null);
+    setCustom(draft);
+  };
   return (
     <div style={{ display: "inline-flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
       <div className="seg" role="group" aria-label="Date range">
@@ -29,11 +45,12 @@ function RangePicker() {
         ))}
       </div>
       {preset === "custom" && (
-        <form className="custom-range" onSubmit={(e) => { e.preventDefault(); if (draft.from && draft.to) setCustom(draft); }}>
-          <input type="date" value={draft.from} max={draft.to || undefined} onChange={(e) => setDraft({ ...draft, from: e.target.value })} aria-label="From (IST)" />
+        <form className="custom-range" onSubmit={(e) => { e.preventDefault(); apply(); }}>
+          <input type="date" value={draft.from} max={draft.to || today} onChange={(e) => setDraft({ ...draft, from: e.target.value })} aria-label="From (IST)" />
           <span className="muted small">to</span>
-          <input type="date" value={draft.to} min={draft.from || undefined} onChange={(e) => setDraft({ ...draft, to: e.target.value })} aria-label="To (IST)" />
+          <input type="date" value={draft.to} min={draft.from || undefined} max={today} onChange={(e) => setDraft({ ...draft, to: e.target.value })} aria-label="To (IST)" />
           <button className="btn" type="submit" disabled={!draft.from || !draft.to}>Apply</button>
+          {err && <span className="down small" role="alert">{err}</span>}
         </form>
       )}
     </div>
@@ -72,7 +89,7 @@ function SyncStatus() {
         disabled={busy}
         onClick={async () => {
           setBusy(true);
-          await fetch("/api/sync", { method: "POST" }).catch(() => setBusy(false));
+          await apiFetch("/api/sync", { method: "POST" }).catch(() => setBusy(false));
         }}
       >
         {busy ? "Syncing…" : "Refresh data"}
@@ -101,16 +118,62 @@ function FrictionOrReview() {
   return sub && /^\d+$/.test(sub) ? <FrictionReview /> : <Friction />;
 }
 
+/** Paths of the old pages, which read the synced copy (Refresh data belongs to them only). */
+const isOldPath = (p: string) => NAV.some((s) => p === s.path || p.startsWith(s.path + "/"));
+
+type Auth = { state: "checking" | "login" | "app" | "error"; login: boolean };
+
 export default function App() {
-  const { excludeInternal, setExcludeInternal } = useFilters();
+  const [auth, setAuth] = useState<Auth>({ state: "checking", login: false });
+  const check = () => {
+    setAuth({ state: "checking", login: false });
+    fetch("/api/auth/me", { credentials: "same-origin" })
+      .then(async (r) => {
+        if (r.status === 401) return setAuth({ state: "login", login: true });
+        if (!r.ok) throw new Error(String(r.status));
+        const j = await r.json().catch(() => ({}));
+        setAuth({ state: "app", login: !!j.login });
+      })
+      .catch(() => setAuth({ state: "error", login: false }));
+  };
+  useEffect(check, []);
+  // any 401 from the API (an expired session) shows Login
+  useEffect(() => {
+    const on = () => { clearApiCache(); setAuth({ state: "login", login: true }); };
+    window.addEventListener("ba:login", on);
+    return () => window.removeEventListener("ba:login", on);
+  }, []);
+
+  if (auth.state === "checking") return <div className="login-wrap muted">Loading…</div>;
+  if (auth.state === "error")
+    return <div className="login-wrap"><div className="card login-card"><div className="down">Couldn't reach the server.</div><button className="btn" onClick={check}>Try again</button></div></div>;
+  if (auth.state === "login") return <Login onDone={() => { clearApiCache(); setAuth({ state: "app", login: true }); }} />;
+  const logout = async () => {
+    // a 401 here means the session is already gone, which is what we wanted
+    await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => undefined);
+    clearApiCache();
+    setAuth({ state: "login", login: true });
+  };
+  return <Shell login={auth.login} onLogout={logout} />;
+}
+
+function Shell({ login, onLogout }: { login: boolean; onLogout: () => void }) {
   const loc = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [loc.pathname]);
+  const old = isOldPath(loc.pathname);
+  const toHome = <Navigate to={{ pathname: "/home", search: loc.search }} replace />;
   return (
-    <div className="shell">
+    <div className={`shell${menuOpen ? " menu-open" : ""}`}>
       <aside className="sidebar">
         <div className="brand">
           Bookr Analyst<small>Internal analytics</small>
         </div>
-        <nav className="nav">
+        <nav className="nav" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setMenuOpen(false); }}>
+          {NAV_NEW.map((s) => (
+            <NavLink key={s.path} to={s.path} className={loc.pathname === s.path ? "active" : ""}><span><span aria-hidden className="nav-ico">{s.icon}</span>{s.label}</span></NavLink>
+          ))}
+          <div className="section">Old pages</div>
           {NAV.map((s) => {
             const open = loc.pathname === s.path || loc.pathname.startsWith(s.path + "/");
             return (
@@ -132,21 +195,21 @@ export default function App() {
             );
           })}
         </nav>
+        {login && <div className="sidebar-foot"><button className="btn" onClick={onLogout}>Log out</button></div>}
       </aside>
+      <div className="menu-scrim" onClick={() => setMenuOpen(false)} />
       <div className="main">
         <header className="topbar">
           <div className="controls">
+            <button className="btn menu-btn" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen}>☰ Menu</button>
             <RangePicker />
-            <label className="toggle" title="Hide users listed in INTERNAL_USER_IDS / INTERNAL_EMAIL_DOMAINS (.env)">
-              <input type="checkbox" checked={excludeInternal} onChange={(e) => setExcludeInternal(e.target.checked)} />
-              Exclude internal users
-            </label>
           </div>
-          <SyncStatus />
+          {old && <SyncStatus />}
         </header>
         <main className="content">
           <Routes>
-            <Route path="/" element={<Navigate to="/overview" replace />} />
+            <Route path="/" element={toHome} />
+            <Route path="/home" element={<Home />} />
             {/* each dashboard opens on its first sub-page; old links like /friction?tab=queue keep working */}
             {NAV.filter((s) => s.subs.length).map((s) => (
               <Route key={s.path} path={s.path} element={<FirstSub path={s.path} />} />
@@ -163,7 +226,7 @@ export default function App() {
             <Route path="/ask" element={<Ask />} />
             <Route path="/friction/issue/:id" element={<FrictionIssue />} />
             <Route path="/friction/:sub" element={<FrictionOrReview />} />
-            <Route path="*" element={<Navigate to="/overview" replace />} />
+            <Route path="*" element={toHome} />
           </Routes>
         </main>
       </div>
