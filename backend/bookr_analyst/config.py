@@ -1,4 +1,5 @@
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,6 +13,15 @@ def _csv(name: str) -> list[str]:
     return [x.strip() for x in os.getenv(name, "").split(",") if x.strip()]
 
 
+def parse_emails(text: str) -> tuple[str, ...]:
+    """Lowercased, de-duplicated (first-seen order) entries of a comma/semicolon/space/newline separated list."""
+    out: list[str] = []
+    for e in re.split(r"[\s,;]+", (text or "").lower()):
+        if "@" in e and e not in out:
+            out.append(e)
+    return tuple(out)
+
+
 @dataclass(frozen=True)
 class Settings:
     source_database_url: str = os.getenv("SOURCE_DATABASE_URL", "")
@@ -20,6 +30,8 @@ class Settings:
     analyst_database_url: str = os.getenv("ANALYST_DATABASE_URL", "").strip()
     internal_user_ids: tuple[str, ...] = tuple(_csv("INTERNAL_USER_IDS"))
     internal_email_domains: tuple[str, ...] = tuple(d.lower() for d in _csv("INTERNAL_EMAIL_DOMAINS"))
+    # Team and test accounts left out of every live number (same list as the Bookkr Ops board).
+    ops_excluded_emails: tuple[str, ...] = parse_emails(os.getenv("OPS_EXCLUDED_EMAILS", ""))
     tz_offset_minutes: int = int(os.getenv("TZ_OFFSET_MINUTES", "330"))
     # "YYYY-MM-DD" or "YYYY-MM-DD HH:MM" in local time (TZ_OFFSET_MINUTES). Empty = copy all history.
     sync_since: str = os.getenv("SYNC_SINCE", "").strip()

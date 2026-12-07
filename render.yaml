@@ -24,6 +24,9 @@ services:
         sync: false
       - key: INTERNAL_EMAIL_DOMAINS
         sync: false
+      # Team and test accounts left out of every live number (same list as the Bookkr Ops board)
+      - key: OPS_EXCLUDED_EMAILS
+        sync: false
       - key: SYNC_SINCE
         sync: false
       - key: FRICTION_DAILY_AT
