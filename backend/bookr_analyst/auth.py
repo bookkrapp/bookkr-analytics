@@ -144,7 +144,11 @@ class AdminAuth:
                 if status == 401 and self._refresh(session):
                     status = self._http.get("/v1/admin/auth/me", session["accessToken"])
             except BackendUnreachable:
-                return True  # a backend outage must not lock you out of the page that reports it
+                # A backend outage must not lock you out of the page that reports it. Back off for VERIFY_S, so
+                # the requests queued on `verify` don't each wait out their own TIMEOUT_S call to a hanging backend.
+                with self._lock:
+                    session["verifiedAt"] = now
+                return True
             with self._lock:
                 if status in (401, 403):
                     self._sessions.pop(sid, None)

@@ -96,6 +96,41 @@ def test_backend_down_keeps_session():
     assert a.is_valid(sid, 1061.0)
 
 
+def test_backend_down_backs_off_verification():
+    """One failed verification against an unreachable backend is trusted for VERIFY_S: the next requests make no
+    call, so a hanging backend doesn't make every request wait out its own TIMEOUT_S."""
+    b = FakeBackend()
+    a = AdminAuth(b)
+    sid = login(a)["id"]
+    b.down = True
+    assert a.is_valid(sid, 1061.0)
+    tried = len(b.calls)
+    assert a.is_valid(sid, 1062.0) and a.is_valid(sid, 1061.0 + 59)
+    assert len(b.calls) == tried
+    assert a.is_valid(sid, 1061.0 + 61) and len(b.calls) == tried + 1  # then asks again
+
+
+def test_hanging_backend_is_asked_once_by_queued_requests():
+    import threading
+    import time
+
+    class Hanging(FakeBackend):
+        def get(self, path, bearer):
+            self.calls.append(("GET", path, bearer))
+            time.sleep(0.05)  # stands in for the 15 s timeout
+            raise BackendUnreachable("timed out")
+
+    b = Hanging()
+    a = AdminAuth(b)
+    sid = login(a)["id"]
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(a.is_valid(sid, 1061.0))) for _ in range(5)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert results == [True] * 5
+    assert sum(c[0] == "GET" for c in b.calls) == 1
+
+
 def test_backend_down_at_login_raises():
     with pytest.raises(BackendUnreachable):
         login(AdminAuth(FakeBackend(down=True)))
