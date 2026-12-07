@@ -20,7 +20,8 @@ from . import auth
 from .config import PROJECT_ROOT, settings
 from .db import connect, is_synced, one, rows
 
-app = FastAPI(title="Bookr Analyst")
+# No /docs, /redoc or /openapi.json: they would sit outside the login (auth.py only guards /api/*)
+app = FastAPI(title="Bookr Analyst", docs_url=None, redoc_url=None, openapi_url=None)
 auth.install(app)
 OFF = int(settings.tz_offset_minutes)
 

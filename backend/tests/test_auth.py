@@ -180,6 +180,13 @@ def test_api_needs_login(client):
     assert r.status_code == 401 and r.json() == {"detail": "Log in"}
 
 
+def test_api_docs_are_off(client):
+    assert (api.app.docs_url, api.app.redoc_url, api.app.openapi_url) == (None, None, None)
+    for url in ("/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"):
+        r = client.get(url)
+        assert "swagger" not in r.text.lower() and "redoc" not in r.text.lower() and '"openapi"' not in r.text, url
+
+
 def test_health_is_open(client):
     assert client.get("/api/health").status_code == 200
 
