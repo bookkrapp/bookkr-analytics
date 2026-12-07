@@ -6,7 +6,7 @@ import type { Cmp } from "../components";
 import { fmtINR, fmtNum } from "../format";
 import { age } from "./NeedsAction";
 
-const Now = () => <span className="tag">now</span>;
+const Now = () => <span className="now-tag">now</span>;
 const num = (c: Cmp) => (c?.value == null ? 0 : c.value);
 /** "Updated 14:32:05": read_at is UTC, shown in IST. */
 const updatedAt = (s?: string) =>
@@ -53,7 +53,7 @@ export default function Home() {
 
   // Service line
   const sv = svc.data;
-  const bad = sv ? sv.rows.filter((r: any) => r.status !== "up") : [];
+  const bad = sv ? (sv.rows ?? []).filter((r: any) => r.status !== "up") : [];
 
   const act = live?.active_now?.accounts, actG = live?.active_now?.guests;
   const wk = live?.users?.accounts?.week;
@@ -107,7 +107,7 @@ export default function Home() {
           </div>
           <div>
             {live?.users
-              ? <>Today {fmtNum(num(live.users.accounts?.today))} (yesterday {fmtNum(num(live.users.accounts?.yesterday))}) <Now /></>
+              ? <>Today {fmtNum(live.users.accounts?.today ?? 0)} (yesterday {fmtNum(live.users.accounts?.yesterday ?? 0)}) <Now /></>
               : <span className="muted" title={errors.users}>Today: couldn't read this <Now /></span>}
           </div>
           {wk && (
