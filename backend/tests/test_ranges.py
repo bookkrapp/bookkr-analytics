@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 
 import pytest
 
@@ -71,3 +72,8 @@ def test_compare_numbers_nested():
     assert compare_numbers({"a": 1, "b": {"c": 2}}, {"a": 2, "b": {"c": 2}}) == \
         {"a": {"value": 1, "prev": 2, "change": "−50%"}, "b": {"c": {"value": 2, "prev": 2, "change": "0%"}}}
     assert compare_numbers({"a": 3}, None) == {"a": {"value": 3, "prev": None, "change": None}}
+
+def test_decimal_and_non_finite_values():
+    assert change(Decimal("120"), Decimal("100")) == "+20%"
+    assert compare_numbers({"g": Decimal("5.5")}, {"g": 5})["g"]["change"] == "+10%"
+    assert change(float("nan"), 1) is None

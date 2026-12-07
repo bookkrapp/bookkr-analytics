@@ -10,6 +10,7 @@ import math
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 
 IST = timedelta(hours=5, minutes=30)
 DAY = timedelta(days=1)
@@ -118,6 +119,9 @@ def change(value, prev) -> str | None:
     """`+20%`, `−8%` (U+2212), `0%`, `new` when prev is 0, or None."""
     if not _is_number(value) or not _is_number(prev):
         return None
+    value, prev = float(value), float(prev)
+    if not (math.isfinite(value) and math.isfinite(prev)):
+        return None
     if prev == 0:
         return None if value == 0 else "new"
     pct = math.floor((value - prev) / prev * 100 + 0.5)  # JavaScript's Math.round
@@ -127,7 +131,7 @@ def change(value, prev) -> str | None:
 
 
 def _is_number(x) -> bool:
-    return isinstance(x, (int, float)) and not isinstance(x, bool)
+    return isinstance(x, (int, float, Decimal)) and not isinstance(x, bool)
 
 
 def compare_numbers(cur: dict, prev: dict | None) -> dict:
