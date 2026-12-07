@@ -115,3 +115,13 @@ Append-only. Newest at the bottom. See `CLAUDE.md`.
 **Notes:** Not pushed. Founder runs: check_live.py, check_live.py --readers, /api/home timing, docker build; Render needs BACKEND_URL + OPS_EXCLUDED_EMAILS
 
 **Files:** _none in the working tree — already committed?_
+
+---
+
+## 2026-12-08 01:09 IST · `hide-old-pages`
+
+**Summary:** Hid old pages (menu + routes → Home), date range bar only on Home, Home tiles no longer link to stale pages; Home reads current/previous/now in parallel, now-block cached, no RELEASE SAVEPOINT
+
+**Notes:** Branch hide-old-pages; /simplify not run (usage limit)
+
+**Files:** `backend/bookr_analyst/home_api.py`, `backend/bookr_analyst/live.py`, `backend/tests/test_home_api.py`, `backend/tests/test_live.py`, `frontend/src/App.tsx`, `frontend/src/pages/Home.tsx`, `frontend/src/pages/SessionDetail.tsx`

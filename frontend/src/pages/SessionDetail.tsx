@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { getJSON } from "../api";
 import { Card, ErrorBox, Loading, SevBadge } from "../components";
 import { fmtDate, fmtDateTime, fmtINR, fmtTime, fmtUSD, shortId } from "../format";
@@ -139,7 +139,7 @@ export default function SessionDetail() {
   return (
     <>
       <div>
-        <Link to="/conversations" className="small">← All conversations</Link>
+        <a href="#" className="small" onClick={(e) => { e.preventDefault(); window.history.back(); }}>← Back</a>
         <h1 style={{ marginTop: 6 }}>{f.title || "Untitled chat"}</h1>
         <div className="page-sub">
           Started {fmtDateTime(f.created_local)} IST · <span className="chip">{f.stage}</span> · {f.n_user_msgs} user messages ·

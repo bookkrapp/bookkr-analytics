@@ -1,5 +1,4 @@
 // Home: the live board. Bookings, sign-ups and tickets follow the range picker; "now" numbers ignore it.
-import { Link, useNavigate } from "react-router-dom";
 import { useApi } from "../api";
 import { Card, ErrorBox, KpiC, Loading, TimeLines } from "../components";
 import type { Cmp } from "../components";
@@ -19,7 +18,6 @@ const isFor = (range: any, want: Record<string, string | number>) =>
   want.from ? range?.preset === "custom" && range.from === want.from && range.to === want.to : range?.preset === want.range;
 
 export default function Home() {
-  const nav = useNavigate();
   const { rangeParams } = useFilters();
   const { data, error, loading } = useApi("/api/home", {}, { pollMs: 60000 });
   // slow-ish and cached server-side; its own request so it never holds up the rest of Home
@@ -36,15 +34,15 @@ export default function Home() {
   const { bookings, signups, support, support_now: sn, needs_action: na, live, daily } = data;
 
   /** A tile whose section couldn't be read: "—", a reason in the title, and a plain sub. */
-  const broken = (label: string, section: string, to: string) => (
+  const broken = (label: string, section: string) => (
     <div title={errors[section]} key={label}>
-      <KpiC label={label} n={null} sub="Couldn't read this" onClick={() => nav(to)} />
+      <KpiC label={label} n={null} sub="Couldn't read this" />
     </div>
   );
   const bookingTile = (label: string, kind: "flights" | "hotels") => {
     const b = bookings?.[kind];
-    if (!b) return broken(label, "bookings", "/overview/bookings");
-    return <KpiC key={label} label={label} n={b.confirmed} fmt={fmtNum} sub={`GBV ${fmtINR(b.gbv?.value)}`} onClick={() => nav("/overview/bookings")} />;
+    if (!b) return broken(label, "bookings");
+    return <KpiC key={label} label={label} n={b.confirmed} fmt={fmtNum} sub={`GBV ${fmtINR(b.gbv?.value)}`} />;
   };
   const signupSub = () => {
     if (errors.signup_methods || !signups.email) return "Breakdown couldn't be read";
@@ -89,21 +87,21 @@ export default function Home() {
         {bookingTile("Flights confirmed", "flights")}
         {bookingTile("Hotels confirmed", "hotels")}
         {signups
-          ? <KpiC label="New sign-ups" n={signups.accounts} fmt={fmtNum} sub={signupSub()} onClick={() => nav("/growth/signups")} />
-          : broken("New sign-ups", "signups", "/growth/signups")}
+          ? <KpiC label="New sign-ups" n={signups.accounts} fmt={fmtNum} sub={signupSub()} />
+          : broken("New sign-ups", "signups")}
         {support
-          ? <KpiC label="Support tickets raised" n={support.raised} fmt={fmtNum} onClick={() => nav("/ops/support")}
+          ? <KpiC label="Support tickets raised" n={support.raised} fmt={fmtNum}
               sub={sn
                 ? <>Open {fmtNum(sn.open)} · Awaiting reply {fmtNum(sn.awaiting)}{sn.oldest_wait_min != null ? ` (oldest ${age(sn.oldest_wait_min)})` : ""} <Now /></>
                 : "Open and waiting counts couldn't be read"} />
-          : broken("Support tickets raised", "support", "/ops/support")}
+          : broken("Support tickets raised", "support")}
       </div>
 
       {lines.length > 0 && (
         <section className="card" style={{ borderColor: "var(--critical)" }}>
           <div className="card-head"><h2 style={{ color: "var(--bad-text)" }}>Needs action <Now /></h2></div>
           <div style={{ display: "grid", gap: 6 }}>
-            {lines.map((l) => <Link key={l} to="/ops/attention">{l} →</Link>)}
+            {lines.map((l) => <div key={l}>{l}</div>)}
             {naNote}
           </div>
         </section>
@@ -114,9 +112,9 @@ export default function Home() {
         <div style={{ display: "grid", gap: 8 }}>
           <div>
             {sv ? (
-              <Link to="/quality/operations">
+              <span>
                 {sv.overall?.level === "up" ? "All services OK" : <>{sv.overall?.label}{bad.length ? `: ${bad.map((r: any) => r.name).join(", ")}` : ""}</>} <Now />
-              </Link>
+              </span>
             ) : svc.error ? <span className="muted">Service status unavailable <Now /></span> : <span className="muted">Checking services… <Now /></span>}
           </div>
           <div>

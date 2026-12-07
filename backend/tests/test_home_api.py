@@ -1,3 +1,4 @@
+import threading
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -21,12 +22,19 @@ class FakeCon:
 class Stubs:
     def __init__(self):
         self.calls = {}
+        self.cons = {}
         self.fail = set()
         self.fail_prev = set()
+        self.barrier = None  # names that must all be running at the same moment
+        self.lock = threading.Lock()
 
     def make(self, name, fn):
         def stub(con, *args):
-            self.calls.setdefault(name, []).append(args)
+            with self.lock:
+                self.calls.setdefault(name, []).append(args)
+                self.cons.setdefault(name, []).append(con)
+            if self.barrier and name in self.barrier[0]:
+                self.barrier[1].wait(timeout=3)
             if name in self.fail or (name in self.fail_prev and args[0] == PREV_START):
                 raise psycopg.errors.UndefinedTable("missing")
             return fn(args)
@@ -41,7 +49,8 @@ def env(monkeypatch):
 
     @contextmanager
     def tx():
-        s.tx_opened = getattr(s, "tx_opened", 0) + 1
+        with s.lock:
+            s.tx_opened = getattr(s, "tx_opened", 0) + 1
         yield FakeCon()
 
     monkeypatch.setattr(live, "transaction", tx)
@@ -83,7 +92,8 @@ def test_home_compares_with_previous_window(env):
     assert body["needs_action"]["paid_not_booked_inr"] == 300.3
     assert set(body["live"]) == {"active_now", "users"}
     assert body["errors"] == {}
-    assert env.tx_opened == 1
+    # the current window, the previous window and the "now" numbers each read on their own connection
+    assert len({id(env.cons["products"][0]), id(env.cons["products"][1]), id(env.cons["support_now"][0])}) == 3
 
 
 def test_custom_range_echoes_dates(env):
@@ -141,6 +151,20 @@ def test_cached_for_20_seconds(env):
     assert len(env.calls["raised"]) == 4
 
 
+def test_now_numbers_are_reused_when_the_range_changes(env):
+    env.client.get("/api/home?range=7d")
+    env.client.get("/api/home?range=month")
+    assert len(env.calls["raised"]) == 4  # both ranges read their own windows
+    assert len(env.calls["support_now"]) == 1 and len(env.calls["users"]) == 1  # "now" read once in 20 s
+
+
+def test_windows_and_now_numbers_are_read_at_the_same_time(env):
+    # all three must be inside their reads at once, or the barrier breaks and a section fails
+    env.barrier = ({"products", "support_now"}, threading.Barrier(3))
+    body = env.client.get("/api/home?range=7d").json()
+    assert body["errors"] == {}
+
+
 def test_live_unavailable_503(env, monkeypatch):
     @contextmanager
     def busy():
@@ -196,27 +220,29 @@ class LivePg:
 def _real_transaction(monkeypatch, *conns):
     """Use the real live.transaction() over a fake pool that hands out `conns` in order."""
     left = list(conns)
+    lock = threading.Lock()
 
     class Pool:
         @contextmanager
         def connection(self):
-            yield left.pop(0)
+            with lock:
+                pg = left.pop(0)
+            yield pg
     monkeypatch.setattr(live, "transaction", REAL_TRANSACTION)
     monkeypatch.setattr(live, "_get_pool", lambda: Pool())
 
 
 def test_stale_connections_are_503(env, monkeypatch):
-    _real_transaction(monkeypatch, LivePg(stale=True), LivePg(stale=True))
+    _real_transaction(monkeypatch, *[LivePg(stale=True) for _ in range(8)])
     r = env.client.get("/api/home")
     assert r.status_code == 503 and r.json() == {"detail": "Couldn't reach Bookkr's database"}
 
 
 def test_connection_lost_mid_read_is_503(env, monkeypatch):
-    pg = LivePg()
-    _real_transaction(monkeypatch, pg)
+    _real_transaction(monkeypatch, *[LivePg() for _ in range(4)])
 
     def dies(con, *args):
-        pg.lose()
+        con.pg.lose()
         raise psycopg.OperationalError("server closed the connection unexpectedly")
     monkeypatch.setattr(home_api, "read_products", dies)
     r = env.client.get("/api/home")
