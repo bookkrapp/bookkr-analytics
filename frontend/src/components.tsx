@@ -138,8 +138,7 @@ export function DrillDrawer({ spec, onClose }: { spec: DrillSpec | null; onClose
     const qs = new URLSearchParams();
     const params: Record<string, any> = { ...(spec.useRange === false ? {} : rangeParams()), exclude_internal: excludeInternal, ...(spec.params ?? {}) };
     Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== "") qs.set(k, String(v)); });
-    fetch(`${spec.path}?${qs}`, { credentials: "same-origin" }).then(async (r) => {
-      if (r.status === 401) window.dispatchEvent(new Event("ba:login"));
+    apiFetch(`${spec.path}?${qs}`).then(async (r) => {
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.detail ?? r.statusText);
       setData(d.items ?? d);

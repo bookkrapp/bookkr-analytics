@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { getJSON } from "../api";
+import { apiFetch, getJSON } from "../api";
 import { Card, ErrorBox, Info, Loading, SevBadge } from "../components";
 import { fmtDate, fmtTime } from "../format";
 import {
@@ -107,7 +107,7 @@ export default function FrictionReview() {
           };
         }),
       };
-      const res = await fetch(`/api/friction/findings/${id}/review`, {
+      const res = await apiFetch(`/api/friction/findings/${id}/review`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
       const out = await res.json();

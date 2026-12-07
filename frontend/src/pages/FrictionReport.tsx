@@ -2,13 +2,13 @@
 // Judged friction items are grouped into named issues on the server; this page ranks them and shows the analyst brief.
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { getJSON } from "../api";
+import { apiFetch, getJSON } from "../api";
 import { Bars, Card, ErrorBox, Info, Kpi, Loading, Table } from "../components";
 import { fmtDate, fmtIST, fmtNum } from "../format";
 import { BucketPill, LanePill, TYPE_LABEL } from "../frictionTaxonomy";
 
 async function send(method: string, path: string, body?: any) {
-  const res = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const res = await apiFetch(path, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.detail ?? res.statusText);
   return data;

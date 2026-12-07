@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
-import { clearApiCache, getJSON } from "./api";
+import { apiFetch, clearApiCache, getJSON } from "./api";
 import { PRESETS, useFilters } from "./filters";
 import { NAV, NAV_NEW } from "./nav";
 import { Card } from "./components";
@@ -89,7 +89,7 @@ function SyncStatus() {
         disabled={busy}
         onClick={async () => {
           setBusy(true);
-          await fetch("/api/sync", { method: "POST" }).catch(() => setBusy(false));
+          await apiFetch("/api/sync", { method: "POST" }).catch(() => setBusy(false));
         }}
       >
         {busy ? "Syncing…" : "Refresh data"}

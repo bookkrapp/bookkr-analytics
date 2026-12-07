@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { getJSON } from "../api";
+import { apiFetch, getJSON } from "../api";
 import { Bars, Card, ErrorBox, Info, Kpi, Loading, SevBadge, Table } from "../components";
 import { fmtDate, fmtDateTime, fmtNum, fmtUSD } from "../format";
 import {
@@ -25,7 +25,7 @@ export function useReviewer(): [string, (v: string) => void] {
 }
 
 async function post(path: string, body: any) {
-  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const res = await apiFetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.detail ?? res.statusText);
   return data;

@@ -1,15 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { useFilters } from "./filters";
 
+/** fetch that sends the session cookie and shows Login (event `ba:login`) when the API answers 401. */
+export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const res = await fetch(input, { credentials: "same-origin", ...init });
+  if (res.status === 401) window.dispatchEvent(new Event("ba:login"));
+  return res;
+}
+
 export async function getJSON<T = any>(path: string, params: Record<string, any> = {}): Promise<T> {
   const qs = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => {
     if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
   });
   const url = qs.toString() ? `${path}?${qs}` : path;
-  const res = await fetch(url, { credentials: "same-origin" });
+  const res = await apiFetch(url);
   if (!res.ok) {
-    if (res.status === 401) window.dispatchEvent(new Event("ba:login"));
     let detail = res.statusText;
     try {
       detail = (await res.json()).detail ?? detail;
