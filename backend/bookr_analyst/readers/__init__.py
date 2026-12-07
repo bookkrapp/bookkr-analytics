@@ -5,5 +5,5 @@ import math
 
 
 def rupees(value) -> float:
-    """Rupees, to the paisa (rounds half up, like JavaScript's Math.round)."""
-    return math.floor(float(value) * 100 + 0.5) / 100
+    """Rupees, to the paisa (rounds half up, like JavaScript's Math.round). None (no amount) is 0, as on Ops."""
+    return 0.0 if value is None else math.floor(float(value) * 100 + 0.5) / 100

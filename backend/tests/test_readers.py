@@ -142,6 +142,17 @@ def test_products_shape_and_rounding():
     assert '"FlightBooking"' in flight_sql and '"HotelBookingState"' in hotel_sql and "amount / 100.0" in hotel_sql
 
 
+def test_rupees_rounds_half_up_and_treats_none_as_zero():
+    from bookr_analyst.readers import rupees
+    assert rupees(None) == 0 and rupees(10.005) == 10.01 and rupees(99.999) == 100.0 and rupees(0) == 0
+
+
+def test_paid_not_booked_without_an_amount_is_zero_rupees():
+    names = ["product", "booking_id", "payment_id", "inr", "state", "age_min"]
+    out = payments.read_paid_not_booked(FakeCon(lambda s: (names, [("Hotel", "b2", None, None, "wallet", 31)])), NOW, EX)
+    assert out[0]["inr"] == 0
+
+
 def test_daily_covers_the_ist_days_and_returns_rows():
     con = FakeCon(lambda sql: (["day", "flights", "hotels", "signups"], [("2026-12-07", 3, 1, 2)]))
     assert bookings.read_daily(con, START, END, EX) == [{"day": "2026-12-07", "flights": 3, "hotels": 1, "signups": 2}]
