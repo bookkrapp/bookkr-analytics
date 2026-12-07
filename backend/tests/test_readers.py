@@ -94,10 +94,11 @@ PERSONAL = re.compile(r"\b(email|phone)\b|passwordHash")
 
 
 def _select_list(sql):
-    """The SELECT list before the first FROM: comments, FILTER/EXISTS groups and `AS alias` names removed."""
+    """Every `SELECT ... FROM` list (CTEs, UNION branches, subqueries) joined: comments, FILTER/EXISTS groups and
+    `AS alias` names removed."""
     body = _strip_groups(_strip_groups(re.sub(r"--[^\n]*", "", sql), "FILTER"), "EXISTS")
     body = re.sub(r"\bAS\s+\w+", " ", body)
-    return re.split(r"\bFROM\b", body, maxsplit=1)[0]
+    return " ; ".join(re.findall(r"\bSELECT\b(.*?)\bFROM\b", body, re.S | re.I))
 
 
 @pytest.mark.parametrize("name", CALLS)
@@ -118,6 +119,8 @@ def test_every_statement_is_clean(name):
 
 def test_select_list_check_catches_a_leak():
     assert PERSONAL.search(_select_list('SELECT u.email, 1 FROM "User" u'))
+    assert PERSONAL.search(_select_list('WITH x AS (SELECT 1 FROM t) SELECT u.email FROM "User" u'))
+    assert PERSONAL.search(_select_list('SELECT a FROM t UNION ALL SELECT u.phone FROM "User" u'))
     assert PERSONAL.search(_select_list('SELECT lower(email) AS x FROM "User"'))
     assert not PERSONAL.search(_select_list('SELECT count(*) FILTER (WHERE u.phone <> \'\') AS with_phone FROM "User" u'))
 
