@@ -4,6 +4,7 @@ import {
 } from "recharts";
 import { delta, fmtDate } from "./format";
 import { useFilters } from "./filters";
+import { apiFetch } from "./api";
 import { G } from "./glossary";
 
 /** ⓘ button: hover, focus or tap to read what a metric means. `k` is a glossary key, or pass `text`. */
