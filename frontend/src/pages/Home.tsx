@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useApi } from "../api";
 import { Card, ErrorBox, KpiC, Loading, TimeLines } from "../components";
 import type { Cmp } from "../components";
+import { useFilters } from "../filters";
 import { fmtINR, fmtNum } from "../format";
 import { age } from "./NeedsAction";
 
@@ -11,9 +12,13 @@ const num = (c: Cmp) => (c?.value == null ? 0 : c.value);
 /** "Updated 14:32:05": read_at is UTC, shown in IST. */
 const updatedAt = (s?: string) =>
   s ? new Date(s).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
+/** The answer's `range` is the one the request asked for (`rangeParams()`: a preset, or custom from/to). */
+const isFor = (range: any, want: Record<string, string | number>) =>
+  want.from ? range?.preset === "custom" && range.from === want.from && range.to === want.to : range?.preset === want.range;
 
 export default function Home() {
   const nav = useNavigate();
+  const { rangeParams } = useFilters();
   const { data, error, loading } = useApi("/api/home", {}, { pollMs: 60000 });
   // slow-ish and cached server-side; its own request so it never holds up the rest of Home
   const svc = useApi("/api/services", {}, { useDays: false, pollMs: 60000 });
@@ -21,6 +26,9 @@ export default function Home() {
   if (error && !data) return <ErrorBox error={error} />;
   if (loading && !data) return <Loading />;
   if (!data) return null;
+  // useApi keeps the last answer while a new range loads, and when that request fails: never show one range's
+  // numbers under another range's selection.
+  if (!isFor(data.range, rangeParams())) return loading || !error ? <Loading /> : <ErrorBox error={error} />;
 
   const errors: Record<string, string> = data.errors ?? {};
   const { bookings, signups, support, support_now: sn, needs_action: na, live, daily } = data;
