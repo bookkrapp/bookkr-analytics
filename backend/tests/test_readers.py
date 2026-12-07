@@ -164,11 +164,22 @@ def test_user_counts_windows_and_week_comparison():
 
 def test_support_now_maps_awaiting():
     def answer(sql):
-        if '"closedAt" IS NULL' in sql:
+        if "status::text <> 'CLOSED'" in sql:
             return ["n"], [(9,)]
         return (["total", "high", "medium", "low", "oldest_wait_min", "over_24h"], [(4, 1, 2, 1, 130, 2)])
     assert support.read_support_now(FakeCon(answer), NOW, EX) == {
         "open": 9, "awaiting": 4, "high": 1, "medium": 2, "low": 1, "oldest_wait_min": 130, "over_24h": 2}
+
+
+def test_support_now_reads_only_columns_ops_is_granted():
+    """Ops grants SupportTicket column by column: userId, status, priority, lastMessageAt, createdAt. "Open" is
+    status not CLOSED (spec 7.2), so a missing closedAt grant can't blank Open, Awaiting and over-24 h."""
+    con = FakeCon()
+    support.read_support_now(con, NOW, EX)
+    sql = " ".join(s for s, _ in con.sent)
+    assert "closedAt" not in sql
+    assert set(re.findall(r'"(\w+)"', sql)) <= {"SupportTicket", "userId", "status", "priority", "lastMessageAt",
+                                                 "createdAt"}
 
 
 def test_paid_not_booked_rounds_inr():

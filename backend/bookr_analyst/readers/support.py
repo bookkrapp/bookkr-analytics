@@ -13,11 +13,12 @@ def read_raised(con, start, end, excluded) -> dict:
 
 
 def read_support_now(con, now, excluded) -> dict:
-    """Tickets not closed, and (Ops `readSupportAwaiting`) those waiting on our reply: by priority, the oldest wait
-    in minutes (None when none wait), and how many over 24 h."""
+    """Tickets not closed now (status OPEN or ANSWERED), and (Ops `readSupportAwaiting`) those waiting on our reply:
+    by priority, the oldest wait in minutes (None when none wait), and how many over 24 h. Only the columns Ops is
+    granted on SupportTicket (userId, status, priority, lastMessageAt, createdAt) are read."""
     p = {"now": now, "excluded": excluded}
     o = db.one(con, f"""SELECT count(*)::int AS n FROM "SupportTicket"
-      WHERE "closedAt" IS NULL AND {live.not_excluded('"userId"')}""", {"excluded": excluded})
+      WHERE status::text <> 'CLOSED' AND {live.not_excluded('"userId"')}""", {"excluded": excluded})
     r = db.one(
         con,
         f"""SELECT count(*)::int AS total,
