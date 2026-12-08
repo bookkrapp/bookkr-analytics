@@ -21,10 +21,10 @@ Stage = Literal["formed", "planned", "searched", "booked"]
 
 
 @router.get("/groups")
-def groups(range: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None,
+def groups(range: str | None = None, compare: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None,
            stage: Stage | None = None, offset: int = Query(0, ge=0)):
     now = live_page.utcnow()
-    r = live_page.range_or_400(range, frm, to, now)
+    r = live_page.range_or_400(range, frm, to, now, compare)
 
     def compute():  # the whole range, once: a stage or a page is then picked from it without reading again
         errors: dict[str, str] = {}

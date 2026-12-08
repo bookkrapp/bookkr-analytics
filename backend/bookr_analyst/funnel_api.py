@@ -32,10 +32,10 @@ PART_TTL_S = 300
 
 
 @router.get("/funnel")
-def funnel(range: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None,
+def funnel(range: str | None = None, compare: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None,
            journey: Journey | None = None):
     now = live_page.utcnow()
-    r = live_page.range_or_400(range, frm, to, now)
+    r = live_page.range_or_400(range, frm, to, now, compare)
 
     def compute():
         errors: dict[str, str] = {}
@@ -56,10 +56,10 @@ def funnel(range: str | None = None, frm: str | None = Query(None, alias="from")
 
 
 @router.get("/funnel/part")
-def funnel_part(name: Part, range: str | None = None, frm: str | None = Query(None, alias="from"),
+def funnel_part(name: Part, range: str | None = None, compare: str | None = None, frm: str | None = Query(None, alias="from"),
                 to: str | None = None, journey: Journey | None = None):
     now = live_page.utcnow()
-    r = live_page.range_or_400(range, frm, to, now)
+    r = live_page.range_or_400(range, frm, to, now, compare)
     journey = journey if name == "effort" else None  # the journey filter applies to the effort section only
 
     def compute():
@@ -80,11 +80,11 @@ def funnel_part(name: Part, range: str | None = None, frm: str | None = Query(No
 
 
 @router.get("/funnel/stage")
-def funnel_stage(stage: int = Query(..., ge=min(STAGE_LABELS), le=max(STAGE_LABELS)), range: str | None = None,
+def funnel_stage(stage: int = Query(..., ge=min(STAGE_LABELS), le=max(STAGE_LABELS)), range: str | None = None, compare: str | None = None,
                  frm: str | None = Query(None, alias="from"), to: str | None = None, journey: Journey | None = None,
                  offset: int = Query(0, ge=0)):
     now = live_page.utcnow()
-    r = live_page.range_or_400(range, frm, to, now)
+    r = live_page.range_or_400(range, frm, to, now, compare)
 
     def compute():
         errors: dict[str, str] = {}
@@ -102,10 +102,10 @@ def funnel_stage(stage: int = Query(..., ge=min(STAGE_LABELS), le=max(STAGE_LABE
 
 @router.get("/funnel/checkout")
 def funnel_checkout(product: Product = "flight", step: str | None = Query(None, pattern=r"^[A-Za-z0-9_-]{1,60}$"),
-                    range: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None,
+                    range: str | None = None, compare: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None,
                     offset: int = Query(0, ge=0)):
     now = live_page.utcnow()
-    r = live_page.range_or_400(range, frm, to, now)
+    r = live_page.range_or_400(range, frm, to, now, compare)
 
     def compute():
         errors: dict[str, str] = {}

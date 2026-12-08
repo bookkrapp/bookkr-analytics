@@ -84,7 +84,7 @@ def test_home_compares_with_previous_window(env):
     rng = parse_range("7d", None, None, NOW)
     assert env.calls["products"] == [(rng.start, rng.end, ["u1"]), (rng.prev_start, rng.prev_end, ["u1"])]
     assert env.calls["active"][0][0] == NOW - home_api.ACTIVE_WINDOW
-    assert body["range"] == {"preset": "7d", "label": rng.label, "previous_label": rng.previous_label, "from": None, "to": None}
+    assert body["range"] == {"preset": "7d", "label": rng.label, "previous_label": rng.previous_label, "compare": "same", "from": None, "to": None}
     assert body["read_at"] == "2026-12-07T10:00:00Z"
     assert body["excluded_accounts"] == 1
     assert body["signups"]["guests"]["value"] == 5 and body["signups"]["accounts"]["value"] == 4

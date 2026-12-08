@@ -16,6 +16,7 @@ IST = timedelta(hours=5, minutes=30)
 DAY = timedelta(days=1)
 MAX_DAYS = 92
 PRESETS = ("today", "yesterday", "7d", "30d", "month")
+COMPARES = ("same", "full")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
@@ -34,6 +35,14 @@ class Range:
     key: str
     label: str
     previous_label: str
+    compare: str = "same"
+
+    @property
+    def reached_of(self) -> str | None:
+        """Short name of last month ("Nov") when comparing this month with the whole of last month, else None."""
+        if self.preset == "month" and self.compare == "full":
+            return _MONTHS[(self.prev_start + IST).month - 1]
+        return None
 
 
 def ist_day(column: str) -> str:
@@ -60,7 +69,7 @@ def _label(start: datetime, end: datetime) -> str:
     return f"{_format(start)} – {_format(end)} IST"
 
 
-def _preset_windows(preset: str, now: datetime):
+def _preset_windows(preset: str, now: datetime, compare: str = "same"):
     today = (now + IST).date()
     midnight = _ist_midnight(today)
     if preset == "today":
@@ -72,6 +81,8 @@ def _preset_windows(preset: str, now: datetime):
         return (now - span, now), (now - 2 * span, now - span)
     month_start = _month_start(today.year, today.month)
     last_start = _month_start(today.year, today.month - 1)
+    if compare == "full":
+        return (month_start, now), (last_start, month_start)
     return (month_start, now), (last_start, min(last_start + (now - month_start), month_start))
 
 
@@ -99,8 +110,13 @@ def _custom_windows(frm: str | None, to: str | None, now: datetime):
     return (start, end), (start - (end - start), start)
 
 
-def parse_range(range_: str | None, frm: str | None, to: str | None, now: datetime) -> Range:
-    """`range_` is a preset (default today); `frm`/`to` are IST dates and win over it."""
+def parse_range(range_: str | None, frm: str | None, to: str | None, now: datetime,
+                compare: str | None = None) -> Range:
+    """`range_` is a preset (default today); `frm`/`to` are IST dates and win over it. `compare` is "same" (default)
+    or "full" (this month against all of last month); "full" only matters for the month preset."""
+    if compare not in (None, *COMPARES):
+        raise RangeError("Unknown comparison")
+    compare = compare or "same"
     if frm is not None or to is not None:
         preset = "custom"
         (start, end), (prev_start, prev_end) = _custom_windows(frm, to, now)
@@ -109,10 +125,14 @@ def parse_range(range_: str | None, frm: str | None, to: str | None, now: dateti
         preset = range_ or "today"
         if preset not in PRESETS:
             raise RangeError("Unknown range")
-        (start, end), (prev_start, prev_end) = _preset_windows(preset, now)
-        key = preset
+        if preset != "month":
+            compare = "same"
+        (start, end), (prev_start, prev_end) = _preset_windows(preset, now, compare)
+        key = f"month:{compare}" if preset == "month" and compare == "full" else preset
+    if preset != "month":
+        compare = "same"
     return Range(preset, start, end, prev_start, prev_end, key,
-                 _label(start, end), _label(prev_start, prev_end))
+                 _label(start, end), _label(prev_start, prev_end), compare)
 
 
 def change(value, prev) -> str | None:
@@ -134,19 +154,41 @@ def _is_number(x) -> bool:
     return isinstance(x, (int, float, Decimal)) and not isinstance(x, bool)
 
 
-def compare_numbers(cur: dict, prev: dict | None) -> dict:
+_RATE_KEY = re.compile(r"(^|_)(pct|avg|rate|share|ratio|average|median)($|_)|per_100")
+
+
+def _reached(value, prev, of: str) -> str | None:
+    """`62% of Nov` for a count or amount; `new` when last month was 0; None when both are 0."""
+    if not _is_number(value) or not _is_number(prev):
+        return None
+    value, prev = float(value), float(prev)
+    if not (math.isfinite(value) and math.isfinite(prev)):
+        return None
+    if prev == 0:
+        return None if value == 0 else "new"
+    return f"{math.floor(value / prev * 100 + 0.5)}% of {of}"
+
+
+def compare_numbers(cur: dict, prev: dict | None, reached_of: str | None = None, _path: tuple = ()) -> dict:
     """Same shape as `cur`, each leaf turned into {value, prev, change}.
 
-    A section that failed (None where the previous period has a dict) stays None.
+    A section that failed (None where the previous period has a dict) stays None. With `reached_of` ("Nov"), counts
+    and amounts say how much of that month was reached; rates and averages (a key on the path matching _RATE_KEY)
+    keep the usual change.
     """
     out = {}
     for key, value in cur.items():
         before = prev.get(key) if isinstance(prev, dict) else None
+        path = (*_path, key)
         if isinstance(value, dict):
-            out[key] = compare_numbers(value, before if isinstance(before, dict) else None)
+            out[key] = compare_numbers(value, before if isinstance(before, dict) else None, reached_of, path)
         elif value is None and isinstance(before, dict):
             out[key] = None
         else:
             before = before if _is_number(before) else None
-            out[key] = {"value": value, "prev": before, "change": change(value, before)}
+            if reached_of and not any(_RATE_KEY.search(str(k)) for k in path):
+                ch = _reached(value, before, reached_of)
+            else:
+                ch = change(value, before)
+            out[key] = {"value": value, "prev": before, "change": ch}
     return out

@@ -21,7 +21,7 @@ from .friction import issues as IS
 from .friction import taxonomy as TX
 from .friction.export import GROUPS, build_example, dataset_items, finetune_candidates, write_export
 from .friction.signals import config as fconfig
-from .ranges import RangeError
+from .ranges import _MONTHS as MONTHS, RangeError
 from .friction.store import all_dicts, as_dict, conn, load_export_file, now_iso
 
 router = APIRouter(prefix="/api/friction")
@@ -379,10 +379,12 @@ def _range_brief_key(preset: str | None, frm, to, today: date) -> tuple[str, dat
     return None
 
 
-def _range_report(range_: str | None, frm: str | None, to: str | None, journey: str | None, group: str | None, closed: bool) -> dict:
+def _range_report(range_: str | None, frm: str | None, to: str | None, journey: str | None, group: str | None, closed: bool,
+                  compare: str | None = None) -> dict:
     try:
-        start, end = IS.range_days(range_, frm, to, today_ist())
-        rep = IS.range_report(start, end, journey, group)
+        today = today_ist()
+        start, end = IS.range_days(range_, frm, to, today, compare)
+        rep = IS.range_report(start, end, journey, group, prev=IS.range_prev(range_, frm, to, today, compare))
     except RangeError as e:
         raise HTTPException(400, str(e))
     except ValueError as e:
@@ -395,6 +397,8 @@ def _range_report(range_: str | None, frm: str | None, to: str | None, journey: 
     rep["last_run"] = {"at": last["finished_at"], "day": last["day"]} if last else None
     key = _range_brief_key(range_, frm, to, today_ist())
     rep["brief"] = IS.latest_brief(key[0], key[1].isoformat()) if key else None
+    mode = IS.month_compare(range_, frm, to, compare)
+    rep["compare"] = {"mode": mode, "of": MONTHS[date.fromisoformat(rep["prev_start"]).month - 1]} if mode else None
     rep["group"] = group
     rep["closed"] = closed
     if closed:
@@ -404,10 +408,10 @@ def _range_report(range_: str | None, frm: str | None, to: str | None, journey: 
 
 @router.get("/report")
 def report(period: str = "week", start: str | None = None, journey: str | None = None,
-           range: str | None = None, from_: str | None = Query(None, alias="from"), to: str | None = None,
+           range: str | None = None, compare: str | None = None, from_: str | None = Query(None, alias="from"), to: str | None = None,
            group: str | None = None, closed: int = 0):
     if range is not None or from_ is not None or to is not None:
-        rep = _range_report(range, from_, to, journey, group, bool(closed))
+        rep = _range_report(range, from_, to, journey, group, bool(closed), compare)
         rep["journey"] = journey
         rep["grouping"] = IS.state()
         rep["llm_enabled"] = J.llm_enabled()

@@ -99,7 +99,7 @@ def test_bookings_compares_windows(env):
     assert env.calls["daily"] == [(R7.start, R7.end, ["u1"])]
     # daily shares one of the two windows' transactions: the page needs two connections, not three
     assert any(env.cons["daily"][0] is c for c in env.cons["products"])
-    assert body["range"] == {"preset": "7d", "label": R7.label, "previous_label": R7.previous_label, "from": None, "to": None}
+    assert body["range"] == {"preset": "7d", "label": R7.label, "previous_label": R7.previous_label, "compare": "same", "from": None, "to": None}
     assert body["read_at"] == "2026-12-07T10:00:00Z"
     assert body["excluded_accounts"] == 1
     assert body["errors"] == {}

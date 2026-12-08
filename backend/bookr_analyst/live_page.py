@@ -30,9 +30,10 @@ def iso(dt: datetime) -> str:
     return dt.isoformat(timespec="seconds") + "Z"
 
 
-def range_or_400(range_: str | None, frm: str | None, to: str | None, now: datetime) -> Range:
+def range_or_400(range_: str | None, frm: str | None, to: str | None, now: datetime,
+                 compare: str | None = None) -> Range:
     try:
-        return parse_range(range_, frm, to, now)
+        return parse_range(range_, frm, to, now, compare)
     except RangeError as e:
         raise HTTPException(400, str(e)) from None
 
@@ -41,6 +42,7 @@ def range_info(r: Range) -> dict:
     """The range as Home returns it: preset, labels, and the dates of a custom range."""
     custom = r.preset == "custom"
     return {"preset": r.preset, "label": r.label, "previous_label": r.previous_label,
+            "compare": r.compare,
             "from": r.key.split(":")[1] if custom else None, "to": r.key.split(":")[2] if custom else None}
 
 
@@ -86,7 +88,7 @@ def compared(r: Range, ids: list[str], readers: dict[str, WindowReader],
         (cur, errors), (prev, prev_errors) = cur_job.result(), prev_job.result()
     for name, message in prev_errors.items():
         errors.setdefault(name, message)
-    out = {name: None if cur[name] is None else compare_numbers(cur[name], prev[name]) for name in readers}
+    out = {name: None if cur[name] is None else compare_numbers(cur[name], prev[name], r.reached_of) for name in readers}
     extra = {**{n: prev[n] for n in on_prev}, **{n: cur[n] for n in on_cur}}
     return {**out, **{name: extra[name] for name in names}}, errors
 

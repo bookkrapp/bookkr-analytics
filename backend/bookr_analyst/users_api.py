@@ -33,9 +33,9 @@ def _base(r, now, ids) -> dict:
 
 
 @router.get("/signups")
-def signups(range: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None):
+def signups(range: str | None = None, compare: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None):
     now = live_page.utcnow()
-    r = live_page.range_or_400(range, frm, to, now)
+    r = live_page.range_or_400(range, frm, to, now, compare)
 
     def compute():
         errors: dict[str, str] = {}
@@ -51,7 +51,7 @@ def signups(range: str | None = None, frm: str | None = Query(None, alias="from"
         errors.update(read_errors)
         if "numbers_prev" in errors:  # the numbers keep their values, without a change
             errors.setdefault("numbers", errors.pop("numbers_prev"))
-        numbers = out["numbers"] and compare_numbers(out["numbers"], out["numbers_prev"])
+        numbers = out["numbers"] and compare_numbers(out["numbers"], out["numbers_prev"], r.reached_of)
         breakdown = out["breakdown"] or {}
         if "breakdown" in errors:  # one statement feeds all three, so all three share its error
             why = errors.pop("breakdown")
@@ -65,10 +65,10 @@ def signups(range: str | None = None, frm: str | None = Query(None, alias="from"
 
 
 @router.get("/activity")
-def activity(range: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None,
+def activity(range: str | None = None, compare: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None,
              part: Part | None = None):
     now = live_page.utcnow()
-    r = live_page.range_or_400(range, frm, to, now)
+    r = live_page.range_or_400(range, frm, to, now, compare)
 
     if part == "retention":  # the last 8 weeks, whatever the range
         def compute_retention():
@@ -112,9 +112,9 @@ def activity(range: str | None = None, frm: str | None = Query(None, alias="from
 
 
 @router.get("/wallet")
-def wallet(range: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None):
+def wallet(range: str | None = None, compare: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None):
     now = live_page.utcnow()
-    r = live_page.range_or_400(range, frm, to, now)
+    r = live_page.range_or_400(range, frm, to, now, compare)
 
     def compute():
         errors: dict[str, str] = {}
