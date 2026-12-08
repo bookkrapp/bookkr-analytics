@@ -690,6 +690,10 @@ from .support_api import router as _support_router  # noqa: E402
 
 app.include_router(_support_router)
 
+from .quality_api import router as _quality_router  # noqa: E402
+
+app.include_router(_quality_router)
+
 
 # Static frontend ------------------------------------------------------------
 
