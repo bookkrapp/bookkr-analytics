@@ -1,4 +1,5 @@
 // Home: the live board. Bookings, sign-ups and tickets follow the range picker; "now" numbers ignore it.
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useApi } from "../api";
 import { Card, ErrorBox, KpiC, Loading, TimeLines } from "../components";
 import type { Cmp } from "../components";
@@ -19,6 +20,8 @@ export const isFor = (range: any, want: Record<string, string | number>) =>
 
 export default function Home() {
   const { rangeParams } = useFilters();
+  const nav = useNavigate();
+  const { search } = useLocation(); // links keep the range in the address
   const { data, error, loading } = useApi("/api/home", {}, { pollMs: 60000 });
   // slow-ish and cached server-side; its own request so it never holds up the rest of Home
   const svc = useApi("/api/services", {}, { useDays: false, pollMs: 60000 });
@@ -42,7 +45,10 @@ export default function Home() {
   const bookingTile = (label: string, kind: "flights" | "hotels") => {
     const b = bookings?.[kind];
     if (!b) return broken(label, "bookings");
-    return <KpiC key={label} label={label} n={b.confirmed} fmt={fmtNum} sub={`GBV ${fmtINR(b.gbv?.value)}`} />;
+    const q = new URLSearchParams(search);
+    q.set("product", kind);
+    return <KpiC key={label} label={label} n={b.confirmed} fmt={fmtNum} sub={`GBV ${fmtINR(b.gbv?.value)}`}
+      onClick={() => nav(`/bookings/bookings?${q}`)} />;
   };
   const signupSub = () => {
     if (errors.signup_methods || !signups.email) return "Breakdown couldn't be read";
@@ -53,13 +59,20 @@ export default function Home() {
   // Needs action: only lines with something in them
   const pnb = na?.paid_not_booked ?? null;
   const stuck = na?.stuck ?? null;
-  const lines: string[] = [];
+  const lines: { text: string; to?: string; items?: any[] }[] = [];
   if (pnb?.length) {
     const more = pnb.length >= LIST_LIMIT ? "+" : ""; // a full list may have more: count and ₹ are at least these
-    lines.push(`Paid, not booked: ${fmtNum(pnb.length)}${more} (${fmtINR(na.paid_not_booked_inr)}${more})`);
+    lines.push({ text: `Paid, not booked: ${fmtNum(pnb.length)}${more} (${fmtINR(na.paid_not_booked_inr)}${more})`, items: pnb });
   }
-  if (stuck?.length) lines.push(`Paid, stuck at TripJack: ${fmtNum(stuck.length)}`);
-  if (sn?.over_24h > 0) lines.push(`Tickets waiting over 24 h: ${fmtNum(sn.over_24h)}`);
+  if (stuck?.length) lines.push({ text: `Paid, stuck at TripJack: ${fmtNum(stuck.length)}`, items: stuck });
+  // each item opens its booking (the detail drawer on the Bookings page, every status listed)
+  const itemLink = (it: any) => {
+    const q = new URLSearchParams(search);
+    q.set("status", "all");
+    q.set("b", `${String(it.product).toLowerCase() === "hotel" ? "hotels" : "flights"}:${it.booking_id}`);
+    return `/bookings/bookings?${q}`;
+  };
+  if (sn?.over_24h > 0) lines.push({ text: `Tickets waiting over 24 h: ${fmtNum(sn.over_24h)}`, to: `/support${search}` });
   // A check that couldn't be read is said, even when another line shows (money at risk must never vanish silently)
   const naErrors = ["paid_not_booked", "stuck", "support_now"].filter((k) => errors[k]);
   const naNote = naErrors.length > 0 && (
@@ -87,12 +100,12 @@ export default function Home() {
         {bookingTile("Flights confirmed", "flights")}
         {bookingTile("Hotels confirmed", "hotels")}
         {signups
-          ? <KpiC label="New sign-ups" n={signups.accounts} fmt={fmtNum} sub={signupSub()} />
+          ? <KpiC label="New sign-ups" n={signups.accounts} fmt={fmtNum} sub={signupSub()} onClick={() => nav({ pathname: "/people/signups", search })} />
           : broken("New sign-ups", "signups")}
         {support
           ? <KpiC label="Support tickets raised" n={support.raised} fmt={fmtNum}
               sub={sn
-                ? <>Open {fmtNum(sn.open)} · Awaiting reply {fmtNum(sn.awaiting)}{sn.oldest_wait_min != null ? ` (oldest ${age(sn.oldest_wait_min)})` : ""} <Now /></>
+                ? <><Link to={`/support${search}`}>Support →</Link> · Open {fmtNum(sn.open)} · Awaiting reply {fmtNum(sn.awaiting)}{sn.oldest_wait_min != null ? ` (oldest ${age(sn.oldest_wait_min)})` : ""} <Now /></>
                 : "Open and waiting counts couldn't be read"} />
           : broken("Support tickets raised", "support")}
       </div>
@@ -101,7 +114,19 @@ export default function Home() {
         <section className="card" style={{ borderColor: "var(--critical)" }}>
           <div className="card-head"><h2 style={{ color: "var(--bad-text)" }}>Needs action <Now /></h2></div>
           <div style={{ display: "grid", gap: 6 }}>
-            {lines.map((l) => <div key={l}>{l}</div>)}
+            {lines.map((l) => l.items ? (
+              <details key={l.text}>
+                <summary style={{ cursor: "pointer" }}>{l.text}</summary>
+                <div style={{ display: "grid", gap: 4, margin: "6px 0 4px 16px" }} className="small">
+                  {l.items.map((it: any) => (
+                    <Link key={`${it.product}:${it.booking_id}`} to={itemLink(it)}>
+                      {it.product}{it.inr != null ? ` · ${fmtINR(it.inr)}` : ""}{it.state || it.status ? ` · ${it.state ?? it.status}` : ""}
+                      {it.age_min != null ? ` · ${age(it.age_min)} ago` : ""} →
+                    </Link>
+                  ))}
+                </div>
+              </details>
+            ) : <div key={l.text}>{l.to ? <Link to={l.to}>{l.text} →</Link> : l.text}</div>)}
             {naNote}
           </div>
         </section>
@@ -113,7 +138,7 @@ export default function Home() {
           <div>
             {sv ? (
               <span>
-                {sv.overall?.level === "up" ? "All services OK" : <>{sv.overall?.label}{bad.length ? `: ${bad.map((r: any) => r.name).join(", ")}` : ""}</>} <Now />
+                <Link to={`/tech/services${search}`}>{sv.overall?.level === "up" ? "All services OK" : <>{sv.overall?.label}{bad.length ? `: ${bad.map((r: any) => r.name).join(", ")}` : ""}</>} →</Link> <Now />
               </span>
             ) : svc.error ? <span className="muted">Service status unavailable <Now /></span> : <span className="muted">Checking services… <Now /></span>}
           </div>

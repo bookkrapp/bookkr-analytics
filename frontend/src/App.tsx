@@ -6,17 +6,22 @@ import { NAV, NAV_NEW } from "./nav";
 import Login from "./pages/Login";
 import Overview from "./pages/Overview";
 import Ops from "./pages/Ops";
-import Sessions from "./pages/Sessions";
-import SessionDetail from "./pages/SessionDetail";
+import SupportLive from "./pages/SupportLive";
+import Conversations from "./pages/Conversations";
+import Groups from "./pages/Groups";
 import Ask from "./pages/Ask";
 import Users from "./pages/Users";
 import FrictionReview from "./pages/FrictionReview";
+import Friction from "./pages/Friction";
 import FrictionIssue from "./pages/FrictionIssue";
 import Growth from "./pages/Growth";
 import Quality from "./pages/Quality";
 import Tracker from "./pages/Tracker";
 import Home from "./pages/Home";
 import TechAI from "./pages/TechAI";
+import UsersLive from "./pages/UsersLive";
+import Bookings from "./pages/Bookings";
+import Chat from "./pages/Chat";
 import FunnelLive from "./pages/FunnelLive";
 
 const MAX_CUSTOM_DAYS = 92;
@@ -79,7 +84,7 @@ function SyncStatus() {
   }, [busy]);
   const synced = meta?.sync?.synced_at;
   // synced_at is UTC; shift to IST for display
-  const local = synced ? new Date(new Date(synced + "Z").getTime()).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : null;
+  const local = synced ? new Date(new Date(synced + "Z").getTime()).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : null;
   return (
     <span className="muted small" style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
       {meta?.last_sync_error ? <span className="down">Sync failed: {meta.last_sync_error}</span> : null}
@@ -112,20 +117,32 @@ function FirstSub({ path }: { path: string }) {
   return <Navigate to={`${path}/${want}${qs ? `?${qs}` : ""}`} replace />;
 }
 
-/** /friction/123 is a chat in the review queue (linked from issues); every other old Friction page is now Tech & AI issues. */
+/** Friction Finder tools that Tech & AI issues doesn't cover; they stay open (linked from Tech & AI). */
+const FRICTION_TOOLS = new Set(["patterns", "queue", "rules"]);
+
+/** /friction/123 is a chat in the review queue (linked from issues); the tools above stay; the rest is Tech & AI issues now. */
 function FrictionOrReview() {
   const { sub } = useParams();
   const loc = useLocation();
-  return sub && /^\d+$/.test(sub) ? <FrictionReview /> : <Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />;
+  if (sub && /^\d+$/.test(sub)) return <FrictionReview />;
+  if (sub && FRICTION_TOOLS.has(sub)) return <Friction />;
+  return <Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />;
+}
+
+/** The old /conversations/:id address is the live chat page now. */
+function ToChat() {
+  const { id } = useParams();
+  const loc = useLocation();
+  return <Navigate to={{ pathname: `/chats/${id}`, search: loc.search }} replace />;
 }
 
 /** Paths of the old pages, which read the synced copy (Refresh data belongs to them only). */
 const isOldPath = (p: string) => NAV.some((s) => s.path !== "/friction" && (p === s.path || p.startsWith(s.path + "/")));
 /** Not shown in the menu: unused (spec §14). Their addresses still open. */
-const MENU_HIDDEN = new Set(["/ask", "/tracker", "/friction"]);
-const SUB_HIDDEN = new Set(["/ops/outcomes"]);
+const MENU_HIDDEN = new Set(["/ask", "/tracker", "/friction", "/quality", "/growth", "/users"]);
+const SUB_HIDDEN = new Set(["/ops/outcomes", "/overview/bookings", "/overview/demand", "/ops/payments", "/ops/support", "/ops/attention"]);
 /** Pages with their own period picker, or no period at all: the range bar at the top would do nothing there. */
-const noRangeBar = (p: string) => p.startsWith("/friction") || /^\/conversations\/[^/]+/.test(p);
+const noRangeBar = (p: string) => p.startsWith("/friction") || /^\/(conversations|chats)\/[^/]+/.test(p);
 
 type Auth = { state: "checking" | "login" | "app" | "error"; login: boolean };
 
@@ -228,6 +245,11 @@ function Shell({ login, onLogout }: { login: boolean; onLogout: () => void }) {
           <Routes>
             <Route path="/" element={toHome} />
             <Route path="/home" element={<Home />} />
+            <Route path="/people" element={<Navigate to={{ pathname: "/people/signups", search: loc.search }} replace />} />
+            <Route path="/people/:sub" element={<UsersLive />} />
+            <Route path="/bookings" element={<Navigate to={{ pathname: "/bookings/bookings", search: loc.search }} replace />} />
+            <Route path="/bookings/:sub" element={<Bookings />} />
+            <Route path="/chats/:id" element={<Chat />} />
             <Route path="/tech" element={<Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />} />
             <Route path="/tech/:sub" element={<TechAI />} />
             <Route path="/friction" element={<Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />} />
@@ -245,8 +267,10 @@ function Shell({ login, onLogout }: { login: boolean; onLogout: () => void }) {
             <Route path="/growth/:sub" element={<Growth />} />
             <Route path="/quality/:sub" element={<Quality />} />
             <Route path="/tracker" element={<Tracker />} />
-            <Route path="/conversations" element={<Sessions />} />
-            <Route path="/conversations/:id" element={<SessionDetail />} />
+            <Route path="/support" element={<SupportLive />} />
+            <Route path="/groups-live" element={<Groups />} />
+            <Route path="/conversations" element={<Conversations />} />
+            <Route path="/conversations/:id" element={<ToChat />} />
             <Route path="/ask" element={<Ask />} />
             <Route path="/friction/issue/:id" element={<FrictionIssue />} />
             <Route path="/friction/:sub" element={<FrictionOrReview />} />

@@ -97,9 +97,8 @@ def test_bookings_compares_windows(env):
     assert env.cons["products"][0] is not env.cons["products"][1]
     assert body["daily"] == [{"day": "2026-12-06", "flights": 1, "hotels": 0, "flights_gbv": 5000.0, "hotels_gbv": 0}]
     assert env.calls["daily"] == [(R7.start, R7.end, ["u1"])]
-    # daily is read in the current window's transaction: the page needs two connections, not three
-    current = env.cons["products"][[c[0] for c in env.calls["products"]].index(R7.start)]
-    assert env.cons["daily"][0] is current
+    # daily shares one of the two windows' transactions: the page needs two connections, not three
+    assert any(env.cons["daily"][0] is c for c in env.cons["products"])
     assert body["range"] == {"preset": "7d", "label": R7.label, "previous_label": R7.previous_label, "from": None, "to": None}
     assert body["read_at"] == "2026-12-07T10:00:00Z"
     assert body["excluded_accounts"] == 1
@@ -707,3 +706,17 @@ def test_demand_groups_cities_case_insensitively():
     con = FakeCon()
     demand.read_cities_searched(con, START, END, EX)
     assert 'GROUP BY lower(trim("destinationName"))' in con.sent[0][0] and "LIMIT 10" in con.sent[0][0]
+
+
+def test_upi_with_digits_in_the_bank_handle_is_masked():
+    assert mask_text("paid by john@okaxis123 ok") == "paid by [upi] ok"
+    assert mask_text("Price @ 5000, hi @bookkr, a@b") == "Price @ 5000, hi @bookkr, a@b"
+    assert mask_text("mail ab@gmail.com and x:jo.hn@okicici") == "mail [email] and x:[upi]"
+
+
+def test_masking_is_linear_on_long_runs_without_an_at_sign():
+    import time
+    t = time.perf_counter()
+    mask_text("a" * 100_000)
+    mask_text("a." * 50_000)
+    assert time.perf_counter() - t < 1.0

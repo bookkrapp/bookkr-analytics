@@ -593,6 +593,22 @@ from .chats_api import router as _chats_router  # noqa: E402
 
 app.include_router(_chats_router)
 
+from .support_api import router as _support_router  # noqa: E402
+
+app.include_router(_support_router)
+
+from .quality_api import router as _quality_router  # noqa: E402
+
+app.include_router(_quality_router)
+
+from .groups_api import router as _groups_router  # noqa: E402
+
+app.include_router(_groups_router)
+
+from .users_api import router as _users_router  # noqa: E402
+
+app.include_router(_users_router)
+
 from .funnel_api import router as _funnel_router  # noqa: E402
 
 app.include_router(_funnel_router)

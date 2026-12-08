@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useApi } from "../api";
 import { Card, ErrorBox, Info, Kpi, Loading, Table, TimeLines } from "../components";
 import { fmtINR, fmtNum, fmtUSD } from "../format";
@@ -8,6 +8,7 @@ import { NeedsActionStrip } from "./NeedsAction";
 
 export default function Overview() {
   const sub = useSub("/overview");
+  const { search } = useLocation(); // links keep the range in the address
   const { data, error, loading } = useApi("/api/overview");
   const head = <PageHeader path="/overview" sub={sub} />;
   if (error) return <>{head}<ErrorBox error={error} /></>;
@@ -29,7 +30,7 @@ export default function Overview() {
                 <strong>{ops.critical} bookings with money at risk ({fmtINR(ops.money_at_risk)})<Info k="money_at_risk_banner" /></strong>
                 <div className="muted small">Customers were charged (or a refund is pending) but have no confirmed ticket. All-time, not limited to the selected period.</div>
               </div>
-              <Link to="/ops/attention" className="btn" style={{ marginLeft: "auto" }}>Review</Link>
+              <Link to={`/support${search}`} className="btn" style={{ marginLeft: "auto" }}>Review</Link>
             </div>
           )}
           <div className="kpis">
