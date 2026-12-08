@@ -15,7 +15,7 @@ async function send(method: string, path: string, body?: any) {
 }
 
 export const STATUS_LABEL: Record<string, string> = {
-  open: "Open", in_progress: "Planned", fixed: "Fixed", wont_fix: "Won't fix", not_issue: "Not an issue",
+  open: "Open", todo: "To do", in_progress: "In progress", fixed: "Fixed", wont_fix: "Won't fix", not_issue: "Not an issue",
 };
 
 export function PriorityBadge({ p }: { p?: string }) {
@@ -23,7 +23,7 @@ export function PriorityBadge({ p }: { p?: string }) {
   return <span className={`prio ${p.toLowerCase()}`}>{p}</span>;
 }
 
-function Trend({ cur, prev, trend }: { cur: number; prev: number; trend?: string }) {
+export function Trend({ cur, prev, trend }: { cur: number; prev: number; trend?: string }) {
   if (trend === "new" || (!prev && cur)) return <span className="trend new">New</span>;
   const d = cur - prev;
   if (!d) return <span className="muted small">= {prev}</span>;
@@ -145,7 +145,7 @@ function TeamChip({ team }: { team?: string }) {
   return <span className="team-chip">{icon} {team}</span>;
 }
 
-const SEV = (s: number) => (s >= 2.5 ? ["High", "high"] : s >= 1.75 ? ["Medium", "medium"] : ["Low", "low"]);
+export const SEV = (s: number) => (s >= 2.5 ? ["High", "high"] : s >= 1.75 ? ["Medium", "medium"] : ["Low", "low"]);
 
 export function IssueCard({ r, onOpen }: { r: any; onOpen: () => void }) {
   const [sev, cls] = SEV(r.avg_severity);
@@ -155,7 +155,7 @@ export function IssueCard({ r, onOpen }: { r: any; onOpen: () => void }) {
         <PriorityBadge p={r.priority} />
         <span className="issue-title">{r.title}</span>
         {r.regression && <span className="tag bad">Back after fix</span>}
-        {r.status === "in_progress" && <span className="tag">Planned</span>}
+        {r.status === "in_progress" && <span className="tag">In progress</span>}
         {r.status !== "open" && r.status !== "in_progress" && r.status_label && <span className="tag">{r.status_label}</span>}
       </div>
       <div className="issue-stats">
@@ -179,7 +179,7 @@ function IssueTable({ rows, nav }: { rows: any[]; nav: (p: string) => void }) {
       { key: "priority", label: "", render: (r) => <PriorityBadge p={r.priority} /> },
       { key: "title", label: "Issue", render: (r) => (
         <div className="issue-cell">
-          <div className="strong">{r.title}{r.regression && <span className="tag bad">Back after fix</span>}{r.status === "in_progress" && <span className="tag">Planned</span>}</div>
+          <div className="strong">{r.title}{r.regression && <span className="tag bad">Back after fix</span>}{r.status === "in_progress" && <span className="tag">In progress</span>}</div>
           <div className="muted small">{r.theme} · {r.owner_label}</div>
         </div>) },
       { key: "users", label: "Users", num: true, info: "f_issue_users" },

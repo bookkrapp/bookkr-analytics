@@ -7,6 +7,7 @@ import { fmtDate, fmtIST } from "../format";
 import { BucketPill, LanePill, TYPE_LABEL } from "../frictionTaxonomy";
 import { useReviewer } from "./Friction";
 import { STATUS_LABEL } from "./FrictionReport";
+import { BriefLink, COLUMNS, useIssueActions } from "./IssueRows";
 
 export default function FrictionIssue() {
   const { id } = useParams();
@@ -17,6 +18,8 @@ export default function FrictionIssue() {
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [mergeId, setMergeId] = useState("");
+  const act = useIssueActions();
+  const [removed, setRemoved] = useState<boolean | null>(null);
   useEffect(() => {
     getJSON<any>(`/api/friction/issues/${id}`).then((d) => { setS(d); setNote(d.status_note ?? ""); }).catch((e) => setErr(e.message));
   }, [id]);
@@ -46,6 +49,9 @@ export default function FrictionIssue() {
     } catch (e: any) { setMsg(e.message); }
     setSaving(false);
   };
+  const isRemoved = removed ?? !!s.removed_at;
+  const onBoard = COLUMNS.some(([k]) => k === s.status);
+  const change = async (p: Promise<boolean>, then: () => void) => { if (await p) then(); };
   const users = new Set(s.items.map((i: any) => i.session_id)).size;
   const booked = new Set(s.items.filter((i: any) => i.outcome === "Booked").map((i: any) => i.session_id)).size;
   return (
@@ -67,6 +73,24 @@ export default function FrictionIssue() {
           <div className="muted small">First grouped {fmtIST(s.created_at)} · {s.chats} chats · {booked} of them still booked</div>
         </Card>
         <Card title="Status" info="f_issue_status">
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
+            {isRemoved && <span className="tag bad" style={{ marginLeft: 0 }}>Removed</span>}
+            {!onBoard && s.status === "open" && !isRemoved && (
+              <button className="btn primary" disabled={act.busy} onClick={() => change(act.setStatus([s.id], "todo"), () => setS({ ...s, status: "todo" }))}>Add to board</button>
+            )}
+            {onBoard && (
+              <label className="small muted">Board column{" "}
+                <select value={s.status} disabled={act.busy} onChange={(e) => change(act.setStatus([s.id], e.target.value), () => setS({ ...s, status: e.target.value }))}>
+                  {COLUMNS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </select>
+              </label>
+            )}
+            <BriefLink ids={[s.id]} />
+            {isRemoved
+              ? <button className="btn" disabled={act.busy} onClick={() => change(act.restore([s.id]), () => setRemoved(false))}>Restore</button>
+              : <button className="btn" disabled={act.busy} onClick={() => change(act.remove([s.id]), () => setRemoved(true))}>Remove</button>}
+            {act.error && <span className="down small">{act.error}</span>}
+          </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             {Object.entries(STATUS_LABEL).map(([k, l]) => (
               <button key={k} className={`btn${s.status === k ? " primary" : ""}`} disabled={saving}
