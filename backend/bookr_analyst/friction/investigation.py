@@ -81,14 +81,33 @@ def code_paths(section: str) -> list[str]:
 
 # Evidence ------------------------------------------------------------------------------------------------------
 
+def parse_json(raw):
+    """A stored JSON column as Python: parsed if it is text (None if it isn't valid JSON), else as it is."""
+    if isinstance(raw, str):
+        try:
+            return json.loads(raw)
+        except ValueError:
+            return None
+    return raw
+
+
+def parse_turns(raw) -> list[int]:
+    """The turn numbers of an occurrence, from the stored JSON text or an already-parsed list."""
+    raw = parse_json(raw) if raw else []
+    return [t for t in (raw or []) if isinstance(t, int)] if isinstance(raw, list) else []
+
+
+def _turn_line(n: int, t: dict) -> str:
+    body = (t.get("text") or "").strip().replace("\n", " ")
+    if t.get("card"):
+        body = (body + " " + t["card"]).strip()
+    return f"[t{n}] {t.get('role')}: {body[:300]}"
+
+
 def _evidence(transcript, turns: list[int], max_lines: int = 6, with_reply: bool = False) -> list[str]:
     """The turns an occurrence points at, plus the user turn before the first one, as short lines. With with_reply,
     a flagged USER turn is followed by the assistant reply right after it."""
-    if isinstance(transcript, str):
-        try:
-            transcript = json.loads(transcript)
-        except ValueError:
-            return []
+    transcript = parse_json(transcript)
     if not isinstance(transcript, list) or not turns:
         return []
     by_t = {t.get("t"): t for t in transcript if isinstance(t, dict)}
@@ -104,10 +123,7 @@ def _evidence(transcript, turns: list[int], max_lines: int = 6, with_reply: bool
         t = by_t.get(n)
         if not t:
             continue
-        body = (t.get("text") or "").strip().replace("\n", " ")
-        if t.get("card"):
-            body = (body + " " + t["card"]).strip()
-        lines.append(f"[t{n}] {t.get('role')}: {body[:300]}")
+        lines.append(_turn_line(n, t))
         for e in (t.get("events") or [])[:4]:
             lines.append(f"      · {str(e.get('text') or '')[:240]}")
         if len(lines) >= max_lines:
@@ -115,23 +131,16 @@ def _evidence(transcript, turns: list[int], max_lines: int = 6, with_reply: bool
     return lines[:max_lines]
 
 
-
-def _turn_line(n: int, t: dict) -> str:
-    body = (t.get("text") or "").strip().replace("\n", " ")
-    if t.get("card"):
-        body = (body + " " + t["card"]).strip()
-    return f"[t{n}] {t.get('role')}: {body[:300]}"
-
-
 def _excerpt_with_replies(by_t: dict, want: list[int], flagged: set[int], max_lines: int) -> list[str]:
     """The agent brief's excerpt: each flagged USER turn also gets the assistant reply after it. Every turn keeps its
     own line (flagged turns first if there are too many); system lines fill what is left, flagged turns' first."""
     have = set(want)
-    for n in sorted(flagged):
-        if by_t.get(n, {}).get("role") == "USER":
-            nxt = next((m for m in sorted(by_t) if m > n and by_t[m].get("role") in ("USER", "ASSISTANT")), None)
-            if nxt is not None and by_t[nxt].get("role") == "ASSISTANT":
-                have.add(nxt)
+    flagged_users = [n for n in sorted(flagged) if by_t.get(n, {}).get("role") == "USER"]
+    order = sorted(by_t) if flagged_users else []
+    for n in flagged_users:
+        nxt = next((m for m in order if m > n and by_t[m].get("role") in ("USER", "ASSISTANT")), None)
+        if nxt is not None and by_t[nxt].get("role") == "ASSISTANT":
+            have.add(nxt)
     shown = [n for n in sorted(have) if by_t.get(n)]
     if len(shown) > max_lines:
         keep = set(sorted(shown, key=lambda n: (n not in flagged, n))[:max_lines])
@@ -183,7 +192,7 @@ def build(journey: str | None = None, buckets: list[str] | None = None, include_
     log_lines = []
     for it in items:
         s = issues.get(it["issue_id"]) or {}
-        turns = json.loads(it["turns"]) if isinstance(it["turns"], str) and it["turns"] else (it["turns"] or [])
+        turns = parse_turns(it["turns"])
         log_lines.append(json.dumps({
             "occurrence_id": it["id"], "new_since_last_export": bool(last_max is None or it["id"] > last_max),
             "day": it["day"], "chat_id": it["session_id"], "chat_title": it["chat_title"], "flow": it["flow"],
@@ -267,7 +276,7 @@ def build(journey: str | None = None, buckets: list[str] | None = None, include_
                     md += ["", s["description"]]
                 md += ["", "**Examples**", ""]
                 for o in sorted(occ, key=lambda o: ({"high": 0, "medium": 1, "low": 2}.get(o["severity"], 3), -o["id"]))[:EXAMPLES_PER_ISSUE]:
-                    turns = json.loads(o["turns"]) if isinstance(o["turns"], str) and o["turns"] else (o["turns"] or [])
+                    turns = parse_turns(o["turns"])
                     md.append(f"- Chat `{o['session_id']}` ({o['day']}, flow {o['flow'] or '-'}, ended: {o['outcome'] or '-'}): "
                               f"{o['what_went_wrong']}")
                     if o["user_quote"]:

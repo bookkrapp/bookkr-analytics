@@ -28,8 +28,12 @@ router = APIRouter(prefix="/api/friction")
 OFF = int(settings.tz_offset_minutes)
 
 
+def now_ist() -> datetime:
+    return datetime.now(timezone.utc) + timedelta(minutes=OFF)
+
+
 def today_ist() -> date:
-    return (datetime.now(timezone.utc) + timedelta(minutes=OFF)).date()
+    return now_ist().date()
 
 
 @router.get("/status")
@@ -530,7 +534,7 @@ def agent_brief(ids: str = ""):
     text, found = BD.agent_brief(wanted, today_ist())
     if not found:
         raise HTTPException(404, "no such issues")
-    stamp = (datetime.now(timezone.utc) + timedelta(minutes=OFF)).strftime("%Y%m%d-%H%M")
+    stamp = now_ist().strftime("%Y%m%d-%H%M")
     return Response(text, media_type="text/markdown; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="bookkr-issues-{stamp}.md"'})
 
@@ -627,7 +631,7 @@ def start_daily_scheduler(sync_fn):
     def loop():
         last = None
         while True:
-            now = datetime.now(timezone.utc) + timedelta(minutes=OFF)
+            now = now_ist()
             if (now.hour, now.minute) >= (hh, mm) and last != now.date():
                 last = now.date()
                 day = now.date() - timedelta(days=1)

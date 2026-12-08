@@ -64,6 +64,9 @@ class FakeConn:
         if "AS seen_day" in sql:
             return Cur([r for r in self.seen_days if r["id"] in params])
         if "avg(CASE" in sql:
+            if "r.removed_at IS NOT NULL" in sql:                     # the SQL leaves removed issues out
+                gone = {i["id"] for i in self.issues if i["removed_at"]}
+                return Cur([s for s in self.stats if s["id"] not in gone])
             return Cur(self.stats)
         if "AS last_day" in sql and "GROUP BY" in sql:
             return Cur(self.seen)
@@ -71,9 +74,17 @@ class FakeConn:
             return Cur([{"n": 0}])
         if "FROM issues WHERE id IN" in sql:
             return Cur([i for i in self.issues if i["id"] in params])
+        if "removed_at IS NOT NULL AS gone" in sql and "GROUP BY 1, 2, 3" in sql:      # the register's counts, grouped
+            groups = {}
+            for i in self.issues:
+                k = (i["bucket"], i["removed_at"] is not None, i["status"])
+                groups[k] = groups.get(k, 0) + 1
+            return Cur([{"bucket": b, "gone": g, "status": st, "n": n} for (b, g, st), n in groups.items()])
         if "FROM issues WHERE merged_into IS NULL" in sql:
             return Cur(self.issues)
         if "FROM items i JOIN findings f" in sql:
+            if "verdict <> 'not_friction'" in sql:                    # the SQL leaves these out
+                return Cur([i for i in self.items if i["verdict"] != "not_friction"])
             return Cur(self.items)
         if "FROM findings WHERE id IN" in sql:
             return Cur([{"id": k, "transcript": json.dumps(v)} for k, v in self.findings.items()])
@@ -438,7 +449,8 @@ def test_removed_runs_no_issue_stats_and_seen_is_narrow(fake):
                      issue(4, "fixed", status_at="2026-12-01T00:00:00")])
     BD.removed(None, TODAY)
     assert not any("avg(CASE" in s for s, _ in f.sql)
-    assert [p for s, p in f.sql if "AS last_day" in s and "avg(CASE" not in s] == [[1, 4]]       # not open #2, not closed #3
+    assert not any("AS last_day" in s for s, _ in f.sql)                                        # no SEEN query at all
+    assert [p for s, p in f.sql if "AS seen_day" in s] == [[1]]                                  # only the removed id
     f.sql.clear()
     BD.board(None, TODAY)
     assert [p for s, p in f.sql if "AS last_day" in s and "avg(CASE" not in s] == [[1, 4]]

@@ -7,7 +7,6 @@ The brief carries observations only: never recommended_fix, lesson or any guidan
 """
 from __future__ import annotations
 
-import json
 import re
 from datetime import date, timedelta
 
@@ -22,12 +21,11 @@ MAX_BRIEF_IDS = 25
 EXAMPLES = 5
 OTHER_CHATS = 50
 EXCERPT_LINES = 12
-SEV_ORDER = {"high": 0, "medium": 1, "low": 2}
 
 # when an issue was seen, any time ago: for "back after fix", the Removed list and "first seen". Run only for the
 # issues that need it (on the board, removed, or in a brief), not the whole register.
 SEEN = """
-    SELECT i.issue_id AS id, count(DISTINCT i.session_id) AS chats, min(f.day) AS first_day, max(f.day) AS last_day
+    SELECT i.issue_id AS id, min(f.day) AS first_day, max(f.day) AS last_day
     FROM items i JOIN findings f ON f.id = i.finding_id
     WHERE i.issue_id IN ({ids}) AND i.verdict <> 'not_friction' GROUP BY 1"""
 
@@ -38,8 +36,18 @@ SEEN_DAYS = """
     WHERE i.issue_id IN ({ids}) AND i.verdict <> 'not_friction'"""
 
 
-def group_of(bucket: str | None) -> str:
-    return "technical" if bucket in IS.GROUP_BUCKETS["technical"] else "ai"
+# the issue columns the board and the brief read (never recommended_fix or lesson)
+ISSUE_COLUMNS = "id, title, bucket, theme, status, status_at, removed_at, description, owner"
+
+
+def _check_group(group: str | None) -> None:
+    if group and group not in IS.GROUP_BUCKETS:
+        raise ValueError("group must be technical or ai")
+
+
+def _sev_rank(severity: str | None) -> int:
+    """Sort key: high first, then medium, low, and anything else last."""
+    return -IS.SEV_W.get(severity, 0)
 
 
 def window(today: date) -> tuple[str, str]:
@@ -85,18 +93,21 @@ def restore(ids: list[int]) -> int:
 
 # --- reads ---------------------------------------------------------------------------------------------------
 
-def _load(today: date, with_stats: bool = True, also: tuple = ()) -> tuple[dict, dict, dict]:
-    """Live issues, their last-30-days stats (each over its own group's buckets) and when they were seen, any time
-    ago (only for issues on the board, removed ones, and the ids in `also`)."""
+def _issues(c) -> dict[int, dict]:
+    return {r["id"]: dict(r) for r in c.execute(f"SELECT {ISSUE_COLUMNS} FROM issues WHERE merged_into IS NULL")}
+
+
+def _load(today: date, group: str | None = None, also: tuple = ()) -> tuple[dict, dict, dict]:
+    """Live issues, their last-30-days stats (each over its own group's buckets; only `group`'s if one is named) and
+    when they were seen, any time ago (only for issues on the board, removed ones, and the ids in `also`)."""
     s, e = window(today)
     with conn() as c:
-        issues = {r["id"]: dict(r) for r in c.execute("SELECT * FROM issues WHERE merged_into IS NULL")}
+        issues = _issues(c)
         stats: dict[int, dict] = {}
-        if with_stats:
-            for g in IS.GROUP_BUCKETS:
-                for r in c.execute(IS.ISSUE_STATS.format(jf=IS.group_filter(g)), (s, e)):
-                    if r["id"] in issues and group_of(issues[r["id"]]["bucket"]) == g:
-                        stats[r["id"]] = dict(r)
+        for g in ([group] if group else IS.GROUP_BUCKETS):
+            for r in c.execute(IS.ISSUE_STATS.format(jf=IS.group_filter(g)), (s, e)):
+                if r["id"] in issues and IS.group_of(issues[r["id"]]["bucket"]) == g:
+                    stats[r["id"]] = dict(r)
         need = sorted({i for i, m in issues.items() if m["status"] in IS.BOARD or m.get("removed_at")} | set(also))
         seen = {r["id"]: dict(r) for r in c.execute(SEEN.format(ids=_marks(need)), need)} if need else {}
     return issues, stats, seen
@@ -104,8 +115,7 @@ def _load(today: date, with_stats: bool = True, also: tuple = ()) -> tuple[dict,
 
 def _regression(m: dict, seen: dict | None) -> bool:
     """A fixed issue seen again on a day after the one it was marked fixed."""
-    return bool(m["status"] == "fixed" and m.get("status_at") and seen and seen.get("last_day")
-                and seen["last_day"] > IS.ist_day(m["status_at"]))
+    return IS.is_regression(m["status"], m["status_at"], (seen or {}).get("last_day"))
 
 
 def _ranks(issues: dict, stats: dict, seen: dict) -> dict[int, tuple[int, str]]:
@@ -114,7 +124,7 @@ def _ranks(issues: dict, stats: dict, seen: dict) -> dict[int, tuple[int, str]]:
     out: dict[int, tuple[int, str]] = {}
     for g in IS.GROUP_BUCKETS:
         pool = [m for m in issues.values()
-                if not m.get("removed_at") and group_of(m["bucket"]) == g and stats.get(m["id"], {}).get("chats")
+                if not m.get("removed_at") and IS.group_of(m["bucket"]) == g and stats.get(m["id"], {}).get("chats")
                 and (m["status"] in ("open", "todo", "in_progress") or _regression(m, seen.get(m["id"])))]
         pool.sort(key=lambda m: (-(stats[m["id"]]["users"] * (stats[m["id"]]["sev"] or 0)), -stats[m["id"]]["chats"], m["id"]))
         for rank, m in enumerate(pool, 1):
@@ -123,14 +133,13 @@ def _ranks(issues: dict, stats: dict, seen: dict) -> dict[int, tuple[int, str]]:
 
 
 def board(group: str | None, today: date) -> dict:
-    if group and group not in IS.GROUP_BUCKETS:
-        raise ValueError("group must be technical or ai")
-    issues, stats, seen = _load(today)
+    _check_group(group)
+    issues, stats, seen = _load(today, group)
     ranks = _ranks(issues, stats, seen)
     columns: dict[str, list[dict]] = {k: [] for k in IS.BOARD}
     removed = 0
     for m in issues.values():
-        if group and group_of(m["bucket"]) != group:
+        if group and IS.group_of(m["bucket"]) != group:
             continue
         if m.get("removed_at"):
             removed += 1
@@ -141,7 +150,7 @@ def board(group: str | None, today: date) -> dict:
         regression = _regression(m, seen.get(m["id"]))
         rank, priority = ranks.get(m["id"], (None, None))
         columns["todo" if regression else m["status"]].append({
-            "id": m["id"], "title": m["title"], "group": group_of(m["bucket"]), "bucket": m["bucket"],
+            "id": m["id"], "title": m["title"], "group": IS.group_of(m["bucket"]), "bucket": m["bucket"],
             "theme": m.get("theme") or "Other", "status": m["status"], "status_at": m.get("status_at"),
             "priority": priority, "rank": rank, "chats": int(x.get("chats") or 0), "users": int(x.get("users") or 0),
             "last_seen": (seen.get(m["id"]) or {}).get("last_day"), "regression": regression})
@@ -152,19 +161,20 @@ def board(group: str | None, today: date) -> dict:
 
 def removed(group: str | None, today: date) -> dict:
     """Removed issues (of one group, as the board's `removed` count), with the chats seen since the removal."""
-    if group and group not in IS.GROUP_BUCKETS:
-        raise ValueError("group must be technical or ai")
-    issues, _, seen = _load(today, with_stats=False)
-    gone = {i: m for i, m in issues.items() if m.get("removed_at") and (not group or group_of(m["bucket"]) == group)}
-    days: dict[int, set] = {}
-    if gone:
-        with conn() as c:
+    _check_group(group)
+    chats: dict[int, set] = {}
+    since: dict[int, set] = {}
+    with conn() as c:
+        gone = {i: m for i, m in _issues(c).items()
+                if m.get("removed_at") and (not group or IS.group_of(m["bucket"]) == group)}
+        if gone:
             for r in c.execute(SEEN_DAYS.format(ids=_marks(list(gone))), list(gone)):
+                chats.setdefault(r["id"], set()).add(r["session_id"])
                 if r["seen_day"] > IS.ist_day(gone[r["id"]]["removed_at"]):
-                    days.setdefault(r["id"], set()).add(r["session_id"])
-    rows = [{"id": m["id"], "title": m["title"], "group": group_of(m["bucket"]), "status": m["status"],
-             "removed_at": m["removed_at"], "chats": int((seen.get(m["id"]) or {}).get("chats") or 0),
-             "seen_since_removed": len(days.get(m["id"], ()))} for m in gone.values()]
+                    since.setdefault(r["id"], set()).add(r["session_id"])
+    rows = [{"id": m["id"], "title": m["title"], "group": IS.group_of(m["bucket"]), "status": m["status"],
+             "removed_at": m["removed_at"], "chats": len(chats.get(m["id"], ())),
+             "seen_since_removed": len(since.get(m["id"], ()))} for m in gone.values()]
     return {"issues": sorted(rows, key=lambda r: (r["removed_at"] or "", r["id"]), reverse=True)}
 
 
@@ -180,23 +190,14 @@ def _m(s) -> str:
     return (mask_text(str(s)) if s else "") or ""
 
 
-def _turns(raw) -> list[int]:
-    if isinstance(raw, str):
-        try:
-            raw = json.loads(raw) if raw else []
-        except ValueError:
-            return []
-    return [t for t in (raw or []) if isinstance(t, int)]
-
-
 def _examples(its: list[dict]) -> tuple[list[dict], list[dict], int]:
     """One item per chat (its worst, then newest), chats ordered worst first then newest."""
     best: dict[str, dict] = {}
     for it in its:
         cur = best.get(it["session_id"])
-        if cur is None or (SEV_ORDER.get(it["severity"], 3), -it["id"]) < (SEV_ORDER.get(cur["severity"], 3), -cur["id"]):
+        if cur is None or (_sev_rank(it["severity"]), -it["id"]) < (_sev_rank(cur["severity"]), -cur["id"]):
             best[it["session_id"]] = it
-    chats = sorted(best.values(), key=lambda it: (SEV_ORDER.get(it["severity"], 3), -(date.fromisoformat(it["day"]).toordinal()
+    chats = sorted(best.values(), key=lambda it: (_sev_rank(it["severity"]), -(date.fromisoformat(it["day"]).toordinal()
                                                                                        if it.get("day") else 0), -it["id"]))
     rest = sorted(chats[EXAMPLES:], key=lambda it: (it["day"] or "", it["id"]), reverse=True)
     return chats[:EXAMPLES], rest[:OTHER_CHATS], max(0, len(rest) - OTHER_CHATS)
@@ -218,13 +219,12 @@ def agent_brief(ids: list[int], today: date) -> tuple[str, int]:
                    f.day, f.flow, f.outcome
             FROM items i JOIN findings f ON f.id = i.finding_id
             WHERE i.issue_id IN ({_marks(fids)}) AND i.verdict <> 'not_friction'""", fids)]
-        rows = [r for r in rows if r["verdict"] != "not_friction"]
         by_issue: dict[int, list[dict]] = {}
         for r in rows:
             by_issue.setdefault(r["issue_id"], []).append(r)
         picked = {iid: _examples(by_issue.get(iid, [])) for iid in fids}
         need = sorted({it["finding_id"] for ex, *_ in picked.values() for it in ex})
-        transcripts = {r["id"]: r["transcript"] for r in c.execute(
+        transcripts = {r["id"]: INV.parse_json(r["transcript"]) for r in c.execute(
             f"SELECT id, transcript FROM findings WHERE id IN ({_marks(need)})", need)} if need else {}
     arch = INV.architecture_sections()
     these = "This issue comes" if len(found) == 1 else f"These {len(found)} issues come"
@@ -234,7 +234,7 @@ def agent_brief(ids: list[int], today: date) -> tuple[str, int]:
         x = stats.get(m["id"]) or {}
         rank, priority = ranks.get(m["id"], (None, None))
         md += [f"## {_m(m['title'])}", "",
-               f"{'Technical' if group_of(m['bucket']) == 'technical' else 'AI'} · {priority or 'unranked'} · "
+               f"{'Technical' if IS.group_of(m['bucket']) == 'technical' else 'AI'} · {priority or 'unranked'} · "
                f"{int(x.get('chats') or 0)} chats · {int(x.get('users') or 0)} users · "
                f"first seen {(seen.get(m['id']) or {}).get('first_day') or '-'} · last seen {(seen.get(m['id']) or {}).get('last_day') or '-'}", ""]
         if m.get("description"):
@@ -255,7 +255,7 @@ def agent_brief(ids: list[int], today: date) -> tuple[str, int]:
                 md.append('The user said: "' + _m(it["user_quote"])[:300] + '"')
             if (it["bucket"] == "intent" or it["type"] == "wrong_flow") and it["expected_interpretation"]:
                 md.append("What the user meant (reviewer's reading): " + _m(it["expected_interpretation"])[:300])
-            lines = [_m(line) for line in INV._evidence(transcripts.get(it["finding_id"]), _turns(it["turns"]),
+            lines = [_m(line) for line in INV._evidence(transcripts.get(it["finding_id"]), INV.parse_turns(it["turns"]),
                                                        EXCERPT_LINES, with_reply=True)]
             if lines:
                 # a fence longer than any run of ~ inside the lines, so a chat can't close it early

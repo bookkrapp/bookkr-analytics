@@ -36,6 +36,10 @@ GROUP_BUCKETS = {"technical": ("technical",), "ai": ("intent", "suggestion")}
 CLOSED_FOR_GOOD = ("wont_fix", "not_issue")   # the "Closed" view: set aside, not on the board
 
 
+def group_of(bucket: str | None) -> str:
+    return "technical" if bucket in GROUP_BUCKETS["technical"] else "ai"
+
+
 def ist_day(iso: str | None) -> str | None:
     """The IST calendar day of a stored timestamp (UTC, or naive meaning UTC), as YYYY-MM-DD."""
     if not iso:
@@ -47,6 +51,11 @@ def ist_day(iso: str | None) -> str | None:
     if t.tzinfo is not None:
         t = t.astimezone(timezone.utc).replace(tzinfo=None)
     return (t + timedelta(minutes=int(settings.tz_offset_minutes))).date().isoformat()
+
+
+def is_regression(status: str | None, status_at: str | None, last_day: str | None) -> bool:
+    """A fixed issue seen on an IST day after the IST day it was marked fixed (last_day: when it was last seen)."""
+    return bool(status == "fixed" and status_at and last_day and last_day > ist_day(status_at))
 INTENT_LLM_OWNERS = {"unified_intent_extraction", "unified_chat_route", "hotel_intent_extraction",
                      "multi_city_intent", "multi_route_check", "soft_signals"}
 
@@ -420,7 +429,9 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
         unassigned = c.execute(f"""SELECT count(*) FROM items i JOIN findings f ON f.id = i.finding_id
                                   WHERE i.source = 'llm' AND i.issue_id IS NULL AND i.verdict <> 'not_friction'
                                     AND f.day BETWEEN ? AND ? {jf}""", (s, e, *jp)).fetchone()[0]
-        registry = [dict(r) for r in c.execute("SELECT id, bucket, status, removed_at FROM issues WHERE merged_into IS NULL")]
+        registry = [dict(r) for r in c.execute("""
+            SELECT bucket, removed_at IS NOT NULL AS gone, status, count(*) AS n FROM issues
+            WHERE merged_into IS NULL GROUP BY 1, 2, 3""")]
     base = _baseline(start, end, journey)
     judged_chats = sum(r["sessions_scanned"] or 0 for r in runs if r["mode"] == "llm")   # every chat on judged days
     read_by_judge = sum(r["sessions_judged"] or 0 for r in runs if r["mode"] == "llm")   # had a signal, so the judge read it
@@ -431,10 +442,10 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
         p = prev.get(iid)
         if not x and not p:
             continue
-        if m.get("removed_at") or (group and m["bucket"] not in GROUP_BUCKETS[group]):
+        if group and m["bucket"] not in GROUP_BUCKETS[group]:
             continue
         x = x or {"items": 0, "chats": 0, "users": 0, "sev": 0, "high": 0, "booked_chats": 0, "first_day": None, "last_day": None}
-        regression = m["status"] == "fixed" and m["status_at"] and x["last_day"] and x["last_day"] > ist_day(m["status_at"])
+        regression = is_regression(m["status"], m["status_at"], x["last_day"])
         score = round(x["users"] * (x["sev"] or 0), 1)
         issues.append({
             "id": iid, "title": m["title"], "theme": m.get("theme") or "Other", "description": m["description"],
@@ -448,7 +459,7 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
             "avg_severity": round(x["sev"] or 0, 2), "booked_chats": x["booked_chats"],
             "prev_chats": (p or {}).get("chats", 0), "first_day": x["first_day"], "last_day": x["last_day"],
             "share_of_judged_pct": round(100 * x["chats"] / judged_chats, 1) if judged_chats else None,
-            "score": score, "regression": bool(regression),
+            "score": score, "regression": regression,
             "new_this_period": bool(m["created_at"][:10] >= s),
         })
     # a tab (group given) lists open issues only: a fixed issue seen again is back in To do on the Fix board instead
@@ -492,8 +503,8 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
     for k, t in tmap.items():
         t["prev_chats"] = prev_types.get(k, 0)
     in_group = [r for r in registry if not group or r["bucket"] in GROUP_BUCKETS[group]]
-    counts = {"on_board": sum(not r["removed_at"] and r["status"] in BOARD for r in in_group),
-              "removed": sum(bool(r["removed_at"]) for r in in_group),
+    counts = {"on_board": sum(r["n"] for r in in_group if not r["gone"] and r["status"] in BOARD),
+              "removed": sum(r["n"] for r in in_group if r["gone"]),
               "closed": len(closed_issues)}
     return {
         "counts": counts,
