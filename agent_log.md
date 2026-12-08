@@ -143,3 +143,11 @@ Append-only. Newest at the bottom. See `CLAUDE.md`.
 **Summary:** Tech & AI issues frontend (TechAI.tsx, nav, redirects, merge UI)
 
 **Files:** _none in the working tree — already committed?_
+
+---
+
+## 2026-12-08 12:38 IST · `worktree-agent-a2651f501b3ce2b73`
+
+**Summary:** Task 2: live chat view API (GET /api/chats/{id}) and Conversations list (GET /api/chats)
+
+**Files:** `backend/bookr_analyst/api.py`, `backend/bookr_analyst/chats_api.py`, `backend/bookr_analyst/readers/chat.py`, `backend/tests/test_chats_api.py`
