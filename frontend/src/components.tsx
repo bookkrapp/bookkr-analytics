@@ -3,7 +3,7 @@ import {
   Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { delta, fmtDate, fmtNum } from "./format";
-import { useFilters } from "./filters";
+import { chgText, useFilters } from "./filters";
 import { apiFetch } from "./api";
 import { G } from "./glossary";
 
@@ -74,9 +74,13 @@ export function Empty({ text = "No data for this period." }: { text?: string }) 
   return <div className="empty">{text}</div>;
 }
 
-export function Kpi({ label, value, cur, prev, sub, invert, info }: {
+export function Kpi({ label, value, cur, prev, sub, invert, info, rate }: {
   label: string; value: ReactNode; cur?: number; prev?: number; sub?: ReactNode; invert?: boolean; info?: string;
+  /** A percentage or average: always a change, never "% of last month reached". */
+  rate?: boolean;
 }) {
+  const { vsLabel, compare, preset, lastMonth } = useFilters();
+  const reached = preset === "month" && compare === "full" && !rate && cur != null && prev ? Math.round((cur / prev) * 100) : null;
   const d = delta(cur, prev);
   const good = d == null ? null : invert ? d < 0 : d > 0;
   return (
@@ -86,7 +90,7 @@ export function Kpi({ label, value, cur, prev, sub, invert, info }: {
       <div className="sub">
         {d != null ? (
           <span className={d === 0 ? "" : good ? "up" : "down"}>
-            {d > 0 ? "▲" : d < 0 ? "▼" : "■"} {Math.abs(d)}% vs previous period
+            {reached != null ? `${reached}% of ${lastMonth}` : `${d > 0 ? "▲" : d < 0 ? "▼" : "■"} ${Math.abs(d)}% ${vsLabel === "vs previous" ? "vs previous period" : vsLabel}`}
           </span>
         ) : (
           sub ?? <span>&nbsp;</span>
@@ -107,13 +111,14 @@ export function KpiC({ label, n, fmt = (v) => String(v ?? "—"), sub, info, onC
   label: string; n: Cmp; fmt?: (v: any) => ReactNode; sub?: ReactNode; info?: string; onClick?: () => void;
   tone?: "bad" | "warn" | "good";
 }) {
+  const { vsLabel } = useFilters();
   const v = n?.value;
   const body = (
     <>
       <div className="label">{label}{info && <Info k={info} />}</div>
       <div className={`value${tone ? " tone-" + tone : ""}`}>{v === null || v === undefined ? "—" : fmt(v)}</div>
       <div className="sub">
-        {n?.change ? <span className="chg" title={`Previous period: ${n.prev ?? "—"}`}>{n.change} vs previous</span> : null}
+        {n?.change ? <span className="chg" title={`Previous period: ${n.prev ?? "—"}`}>{chgText(n.change, vsLabel)}</span> : null}
         {sub && <span>{n?.change ? " · " : ""}{sub}</span>}
         {!n?.change && !sub && <span>&nbsp;</span>}
       </div>
