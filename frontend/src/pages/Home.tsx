@@ -1,4 +1,5 @@
 // Home: the live board. Bookings, sign-ups and tickets follow the range picker; "now" numbers ignore it.
+import { useLocation, useNavigate } from "react-router-dom";
 import { useApi } from "../api";
 import { Card, ErrorBox, KpiC, Loading, TimeLines } from "../components";
 import type { Cmp } from "../components";
@@ -19,6 +20,8 @@ const isFor = (range: any, want: Record<string, string | number>) =>
 
 export default function Home() {
   const { rangeParams } = useFilters();
+  const nav = useNavigate();
+  const { search } = useLocation();
   const { data, error, loading } = useApi("/api/home", {}, { pollMs: 60000 });
   // slow-ish and cached server-side; its own request so it never holds up the rest of Home
   const svc = useApi("/api/services", {}, { useDays: false, pollMs: 60000 });
@@ -87,7 +90,7 @@ export default function Home() {
         {bookingTile("Flights confirmed", "flights")}
         {bookingTile("Hotels confirmed", "hotels")}
         {signups
-          ? <KpiC label="New sign-ups" n={signups.accounts} fmt={fmtNum} sub={signupSub()} />
+          ? <KpiC label="New sign-ups" n={signups.accounts} fmt={fmtNum} sub={signupSub()} onClick={() => nav({ pathname: "/people/signups", search })} />
           : broken("New sign-ups", "signups")}
         {support
           ? <KpiC label="Support tickets raised" n={support.raised} fmt={fmtNum}

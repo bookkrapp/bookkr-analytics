@@ -18,6 +18,7 @@ import Quality from "./pages/Quality";
 import Tracker from "./pages/Tracker";
 import Home from "./pages/Home";
 import TechAI from "./pages/TechAI";
+import UsersLive from "./pages/UsersLive";
 
 const MAX_CUSTOM_DAYS = 92;
 /** Today's date in IST (a fixed +05:30), as YYYY-MM-DD. */
@@ -122,7 +123,7 @@ function FrictionOrReview() {
 /** Paths of the old pages, which read the synced copy (Refresh data belongs to them only). */
 const isOldPath = (p: string) => NAV.some((s) => s.path !== "/friction" && (p === s.path || p.startsWith(s.path + "/")));
 /** Not shown in the menu: unused (spec §14). Their addresses still open. */
-const MENU_HIDDEN = new Set(["/ask", "/tracker", "/friction"]);
+const MENU_HIDDEN = new Set(["/ask", "/tracker", "/friction", "/growth", "/users"]);
 const SUB_HIDDEN = new Set(["/ops/outcomes"]);
 /** Pages with their own period picker, or no period at all: the range bar at the top would do nothing there. */
 const noRangeBar = (p: string) => p.startsWith("/friction") || /^\/conversations\/[^/]+/.test(p);
@@ -228,6 +229,8 @@ function Shell({ login, onLogout }: { login: boolean; onLogout: () => void }) {
           <Routes>
             <Route path="/" element={toHome} />
             <Route path="/home" element={<Home />} />
+            <Route path="/people" element={<Navigate to={{ pathname: "/people/signups", search: loc.search }} replace />} />
+            <Route path="/people/:sub" element={<UsersLive />} />
             <Route path="/tech" element={<Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />} />
             <Route path="/tech/:sub" element={<TechAI />} />
             <Route path="/friction" element={<Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />} />
