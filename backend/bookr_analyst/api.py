@@ -686,6 +686,10 @@ from .chats_api import router as _chats_router  # noqa: E402
 
 app.include_router(_chats_router)
 
+from .support_api import router as _support_router  # noqa: E402
+
+app.include_router(_support_router)
+
 
 # Static frontend ------------------------------------------------------------
 
