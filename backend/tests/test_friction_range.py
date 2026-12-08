@@ -178,7 +178,8 @@ def test_a_tab_leaves_regressions_to_the_board(fake):
 
 
 def _client(monkeypatch, fake):
-    f = fake(meta=[issue_meta(1, "open"), issue_meta(2, "in_progress")], stats=[stat(1), stat(2)],
+    f = fake(meta=[issue_meta(1, "open"), issue_meta(2, "in_progress"), issue_meta(3, "wont_fix"),
+                   issue_meta(4, "not_issue")], stats=[stat(1), stat(2), stat(3)],
              runs=[{"day": "2026-12-06", "mode": "llm", "sessions_scanned": 5, "sessions_judged": 2, "sessions_flagged": 1}],
              last_run={"finished_at": "2026-12-07T01:30:00", "day": "2026-12-06"})
     monkeypatch.setattr(friction_api, "conn", lambda: f)
@@ -200,7 +201,9 @@ def test_endpoint_range_coverage_last_run_brief(monkeypatch, fake):
     assert b["brief"] == {"period": "last7", "start": "2026-12-01"}
     assert [i["id"] for i in b["issues"]] == [1]
     closed = c.get("/api/friction/report?range=7d&closed=1").json()
-    assert [i["id"] for i in closed["issues"]] == [2] and closed["issues"][0]["status_label"] == "In progress"
+    # Closed = won't fix / not an issue, seen in the range (#4 was not seen; #2 is in progress, on the board)
+    assert [i["id"] for i in closed["issues"]] == [3] and closed["issues"][0]["status_label"] == "Won't fix"
+    assert closed["counts"]["closed"] == 1
     # a custom range is not a period the run writes
     assert c.get("/api/friction/report?from=2026-12-01&to=2026-12-03").json()["brief"] is None
 

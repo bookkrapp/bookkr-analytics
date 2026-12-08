@@ -33,6 +33,20 @@ STATUS_LABEL = {"open": "Open", "todo": "To do", "in_progress": "In progress", "
 BOARD = ("todo", "in_progress", "fixed")   # the Fix board's columns
 REMOVED_ISSUE = "AND NOT EXISTS (SELECT 1 FROM issues r WHERE r.id = i.issue_id AND r.removed_at IS NOT NULL)"
 GROUP_BUCKETS = {"technical": ("technical",), "ai": ("intent", "suggestion")}
+CLOSED_FOR_GOOD = ("wont_fix", "not_issue")   # the "Closed" view: set aside, not on the board
+
+
+def ist_day(iso: str | None) -> str | None:
+    """The IST calendar day of a stored timestamp (UTC, or naive meaning UTC), as YYYY-MM-DD."""
+    if not iso:
+        return None
+    try:
+        t = datetime.fromisoformat(iso)
+    except ValueError:
+        return iso[:10]
+    if t.tzinfo is not None:
+        t = t.astimezone(timezone.utc).replace(tzinfo=None)
+    return (t + timedelta(minutes=int(settings.tz_offset_minutes))).date().isoformat()
 INTENT_LLM_OWNERS = {"unified_intent_extraction", "unified_chat_route", "hotel_intent_extraction",
                      "multi_city_intent", "multi_route_check", "soft_signals"}
 
@@ -420,7 +434,7 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
         if m.get("removed_at") or (group and m["bucket"] not in GROUP_BUCKETS[group]):
             continue
         x = x or {"items": 0, "chats": 0, "users": 0, "sev": 0, "high": 0, "booked_chats": 0, "first_day": None, "last_day": None}
-        regression = m["status"] == "fixed" and m["status_at"] and x["last_day"] and x["last_day"] > m["status_at"][:10]
+        regression = m["status"] == "fixed" and m["status_at"] and x["last_day"] and x["last_day"] > ist_day(m["status_at"])
         score = round(x["users"] * (x["sev"] or 0), 1)
         issues.append({
             "id": iid, "title": m["title"], "theme": m.get("theme") or "Other", "description": m["description"],
@@ -448,6 +462,7 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
     gone = sorted((i for i in issues if not i["chats"] and i["prev_chats"] and i["status"] not in ("not_issue",)),
                   key=lambda i: -i["prev_chats"])
     closed = [i for i in issues if i["chats"] and i["status"] != "open" and not i["regression"]]
+    closed_issues = [i for i in issues if i["chats"] and i["status"] in CLOSED_FOR_GOOD]   # the Closed view
 
     by_bucket = {b: {"bucket": b, "label": TX.BUCKET_LABEL[b], "chats": 0, "issues": 0} for b in TX.BUCKETS}
     for i in active:
@@ -479,7 +494,7 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
     in_group = [r for r in registry if not group or r["bucket"] in GROUP_BUCKETS[group]]
     counts = {"on_board": sum(not r["removed_at"] and r["status"] in BOARD for r in in_group),
               "removed": sum(bool(r["removed_at"]) for r in in_group),
-              "closed": sum(not r["removed_at"] and r["status"] in ("wont_fix", "not_issue") for r in in_group)}
+              "closed": len(closed_issues)}
     return {
         "counts": counts,
         "period": period or "range", "start": s, "end": e, "prev_start": ps, "prev_end": pe,
@@ -488,7 +503,7 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
                      "llm_days": sorted(r["day"] for r in runs if r["mode"] == "llm"),
                      "rules_only_days": sorted(r["day"] for r in runs if r["mode"] != "llm"),
                      "unassigned_items": unassigned},
-        "issues": active, "closed_but_seen": closed, "gone_quiet": gone[:15],
+        "issues": active, "closed_but_seen": closed, "closed_issues": closed_issues, "gone_quiet": gone[:15],
         "by_bucket": list(by_bucket.values()),
         "by_theme": sorted(themes.values(), key=lambda t: -t["score"]),
         "by_type": sorted(tmap.values(), key=lambda t: -t["chats"]),
@@ -552,7 +567,8 @@ def merge_issues(keep: int, drop: int) -> dict | None:
 # ---------------------------------------------------------------------------------------------------------------
 
 def _brief_input(rep: dict) -> dict:
-    # rep["issues"] is open + regressions; Planned/closed issues seen in the period are in rep["closed_but_seen"]
+    # rep["issues"] is open issues (plus fixed ones that came back, on the ungrouped report); issues on the board or
+    # closed that were seen in the period are in rep["closed_but_seen"]
     with conn() as c:
         def samples(iid):
             return [r[0][:260] for r in c.execute("""SELECT what_went_wrong FROM items WHERE issue_id = ? AND verdict <> 'not_friction'

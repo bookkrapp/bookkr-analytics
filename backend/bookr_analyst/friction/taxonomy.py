@@ -11,8 +11,8 @@ Only LLM-owned items reach the RAG / fine-tune files. Everything else goes to th
 from __future__ import annotations
 
 BUCKETS = {
-    "technical": "The system broke: a provider, LLM call, payment or booking step failed, a reply was very slow, or the app didn't show it.",
-    "intent": "Bookkr misread the user: a value was captured wrong or dropped, the turn went to the wrong flow, or the user had to repeat or correct themselves.",
+    "technical": "The system broke: a provider, LLM call, payment or booking step failed, a reply was very slow, the app didn't show it, the turn went to the wrong flow, or the user saw a wrong or misleading error/status message.",
+    "intent": "Bookkr misread the user: a value was captured wrong or dropped, or the user had to repeat or correct themselves.",
     "suggestion": "Bookkr understood, but what it offered was poor: ranking, trip plans, answers, reply chips, airport or date options, or something Bookkr can't do yet.",
 }
 BUCKET_LABEL = {"technical": "Technical", "intent": "Intent", "suggestion": "Agent suggestion"}

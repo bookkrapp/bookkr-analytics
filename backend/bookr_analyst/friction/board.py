@@ -1,12 +1,14 @@
 """The Fix board: statuses in bulk, soft Remove / Restore, the board read and the brief for an AI coding agent.
 
-Statistics here cover the last 30 IST days, ending yesterday. A removed issue (removed_at set) is in no view; it stays
+Statistics here cover the last 30 IST days, ending yesterday (a fixed window, whatever range the tabs show). An issue's
+counts include only the items in its own group's buckets (technical, or intent + suggestion), to match its tab. A removed issue (removed_at set) is in no view; it stays
 in the grouping catalogue (issues._catalog) so new chats with the same problem still attach to it. Nothing is deleted.
 The brief carries observations only: never recommended_fix, lesson or any guidance, and all free text is masked.
 """
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, timedelta
 
 from ..masking import mask_text
@@ -22,11 +24,18 @@ OTHER_CHATS = 50
 EXCERPT_LINES = 12
 SEV_ORDER = {"high": 0, "medium": 1, "low": 2}
 
-# every day an issue was seen, any time ago: for "back after fix" and the Removed list
+# when an issue was seen, any time ago: for "back after fix", the Removed list and "first seen". Run only for the
+# issues that need it (on the board, removed, or in a brief), not the whole register.
 SEEN = """
-    SELECT i.issue_id AS id, count(DISTINCT i.session_id) AS chats, max(f.day) AS last_day
+    SELECT i.issue_id AS id, count(DISTINCT i.session_id) AS chats, min(f.day) AS first_day, max(f.day) AS last_day
     FROM items i JOIN findings f ON f.id = i.finding_id
-    WHERE i.issue_id IS NOT NULL AND i.verdict <> 'not_friction' GROUP BY 1"""
+    WHERE i.issue_id IN ({ids}) AND i.verdict <> 'not_friction' GROUP BY 1"""
+
+# the chats of removed issues, by day, to count what came in after the removal
+SEEN_DAYS = """
+    SELECT DISTINCT i.issue_id AS id, i.session_id, f.day AS seen_day
+    FROM items i JOIN findings f ON f.id = i.finding_id
+    WHERE i.issue_id IN ({ids}) AND i.verdict <> 'not_friction'"""
 
 
 def group_of(bucket: str | None) -> str:
@@ -76,19 +85,27 @@ def restore(ids: list[int]) -> int:
 
 # --- reads ---------------------------------------------------------------------------------------------------
 
-def _load(today: date) -> tuple[dict, dict, dict]:
+def _load(today: date, with_stats: bool = True, also: tuple = ()) -> tuple[dict, dict, dict]:
+    """Live issues, their last-30-days stats (each over its own group's buckets) and when they were seen, any time
+    ago (only for issues on the board, removed ones, and the ids in `also`)."""
     s, e = window(today)
     with conn() as c:
         issues = {r["id"]: dict(r) for r in c.execute("SELECT * FROM issues WHERE merged_into IS NULL")}
-        stats = {r["id"]: dict(r) for r in c.execute(IS.ISSUE_STATS.format(jf=""), (s, e))}
-        seen = {r["id"]: dict(r) for r in c.execute(SEEN)}
+        stats: dict[int, dict] = {}
+        if with_stats:
+            for g in IS.GROUP_BUCKETS:
+                for r in c.execute(IS.ISSUE_STATS.format(jf=IS.group_filter(g)), (s, e)):
+                    if r["id"] in issues and group_of(issues[r["id"]]["bucket"]) == g:
+                        stats[r["id"]] = dict(r)
+        need = sorted({i for i, m in issues.items() if m["status"] in IS.BOARD or m.get("removed_at")} | set(also))
+        seen = {r["id"]: dict(r) for r in c.execute(SEEN.format(ids=_marks(need)), need)} if need else {}
     return issues, stats, seen
 
 
 def _regression(m: dict, seen: dict | None) -> bool:
     """A fixed issue seen again on a day after the one it was marked fixed."""
     return bool(m["status"] == "fixed" and m.get("status_at") and seen and seen.get("last_day")
-                and seen["last_day"] > m["status_at"][:10])
+                and seen["last_day"] > IS.ist_day(m["status_at"]))
 
 
 def _ranks(issues: dict, stats: dict, seen: dict) -> dict[int, tuple[int, str]]:
@@ -133,17 +150,27 @@ def board(group: str | None, today: date) -> dict:
     return {"columns": columns, "removed": removed}
 
 
-def removed(today: date) -> dict:
-    issues, _, seen = _load(today)
+def removed(group: str | None, today: date) -> dict:
+    """Removed issues (of one group, as the board's `removed` count), with the chats seen since the removal."""
+    if group and group not in IS.GROUP_BUCKETS:
+        raise ValueError("group must be technical or ai")
+    issues, _, seen = _load(today, with_stats=False)
+    gone = {i: m for i, m in issues.items() if m.get("removed_at") and (not group or group_of(m["bucket"]) == group)}
+    days: dict[int, set] = {}
+    if gone:
+        with conn() as c:
+            for r in c.execute(SEEN_DAYS.format(ids=_marks(list(gone))), list(gone)):
+                if r["seen_day"] > IS.ist_day(gone[r["id"]]["removed_at"]):
+                    days.setdefault(r["id"], set()).add(r["session_id"])
     rows = [{"id": m["id"], "title": m["title"], "group": group_of(m["bucket"]), "status": m["status"],
-             "removed_at": m["removed_at"], "chats": int((seen.get(m["id"]) or {}).get("chats") or 0)}
-            for m in issues.values() if m.get("removed_at")]
+             "removed_at": m["removed_at"], "chats": int((seen.get(m["id"]) or {}).get("chats") or 0),
+             "seen_since_removed": len(days.get(m["id"], ()))} for m in gone.values()]
     return {"issues": sorted(rows, key=lambda r: (r["removed_at"] or "", r["id"]), reverse=True)}
 
 
 # --- the brief for an AI coding agent --------------------------------------------------------------------------
 
-HEADER = ("These {n} issues come from real Bookkr user chats (personal data masked). An automated reviewer found them; "
+HEADER = ("{these} from real Bookkr user chats (personal data masked). An automated reviewer found them; "
           "it saw the chats and the system's logs, but not the code, so its reading may be wrong. For each issue, find "
           "the root cause in the code and report what is wrong, with file and line references, and whether the "
           "reviewer's reading holds. Don't propose fixes.")
@@ -162,7 +189,7 @@ def _turns(raw) -> list[int]:
     return [t for t in (raw or []) if isinstance(t, int)]
 
 
-def _examples(its: list[dict]) -> tuple[list[dict], list[dict]]:
+def _examples(its: list[dict]) -> tuple[list[dict], list[dict], int]:
     """One item per chat (its worst, then newest), chats ordered worst first then newest."""
     best: dict[str, dict] = {}
     for it in its:
@@ -171,13 +198,14 @@ def _examples(its: list[dict]) -> tuple[list[dict], list[dict]]:
             best[it["session_id"]] = it
     chats = sorted(best.values(), key=lambda it: (SEV_ORDER.get(it["severity"], 3), -(date.fromisoformat(it["day"]).toordinal()
                                                                                        if it.get("day") else 0), -it["id"]))
-    return chats[:EXAMPLES], sorted(chats[EXAMPLES:], key=lambda it: (it["day"] or "", it["id"]), reverse=True)[:OTHER_CHATS]
+    rest = sorted(chats[EXAMPLES:], key=lambda it: (it["day"] or "", it["id"]), reverse=True)
+    return chats[:EXAMPLES], rest[:OTHER_CHATS], max(0, len(rest) - OTHER_CHATS)
 
 
 def agent_brief(ids: list[int], today: date) -> tuple[str, int]:
     """The Markdown brief for these issues, and how many of them exist (removed and unknown ids are left out)."""
     ids = list(dict.fromkeys(ids))[:MAX_BRIEF_IDS]
-    issues, stats, seen = _load(today)
+    issues, stats, seen = _load(today, also=tuple(ids))
     ranks = _ranks(issues, stats, seen)
     found = [issues[i] for i in ids if i in issues and not issues[i].get("removed_at")]
     if not found:
@@ -195,11 +223,12 @@ def agent_brief(ids: list[int], today: date) -> tuple[str, int]:
         for r in rows:
             by_issue.setdefault(r["issue_id"], []).append(r)
         picked = {iid: _examples(by_issue.get(iid, [])) for iid in fids}
-        need = sorted({it["finding_id"] for ex, _ in picked.values() for it in ex})
+        need = sorted({it["finding_id"] for ex, *_ in picked.values() for it in ex})
         transcripts = {r["id"]: r["transcript"] for r in c.execute(
             f"SELECT id, transcript FROM findings WHERE id IN ({_marks(need)})", need)} if need else {}
     arch = INV.architecture_sections()
-    md = [f"# Bookkr issues to investigate ({len(found)})", "", HEADER.format(n=len(found)), "",
+    these = "This issue comes" if len(found) == 1 else f"These {len(found)} issues come"
+    md = [f"# Bookkr issues to investigate ({len(found)})", "", HEADER.format(these=these), "",
           f"Statistics cover the last {WINDOW_DAYS} days, ending {window(today)[1]}.", ""]
     for m in found:
         x = stats.get(m["id"]) or {}
@@ -207,7 +236,7 @@ def agent_brief(ids: list[int], today: date) -> tuple[str, int]:
         md += [f"## {_m(m['title'])}", "",
                f"{'Technical' if group_of(m['bucket']) == 'technical' else 'AI'} · {priority or 'unranked'} · "
                f"{int(x.get('chats') or 0)} chats · {int(x.get('users') or 0)} users · "
-               f"first seen {x.get('first_day') or '-'} · last seen {x.get('last_day') or '-'}", ""]
+               f"first seen {(seen.get(m['id']) or {}).get('first_day') or '-'} · last seen {x.get('last_day') or '-'}", ""]
         if m.get("description"):
             md += ["**What goes wrong:** " + _m(m["description"]), ""]
         owner = m.get("owner") or "unknown"
@@ -216,7 +245,7 @@ def agent_brief(ids: list[int], today: date) -> tuple[str, int]:
         if paths:
             md.append("Code: " + ", ".join(f"`{p}`" for p in paths))
         md.append("")
-        examples, others = picked[m["id"]]
+        examples, others, more = picked[m["id"]]
         md += ["**Example chats**", ""]
         for it in examples:
             md += [f"### Chat `{it['session_id']}`",
@@ -224,12 +253,16 @@ def agent_brief(ids: list[int], today: date) -> tuple[str, int]:
                    "", "What went wrong: " + _m(it["what_went_wrong"])]
             if it["user_quote"]:
                 md.append('The user said: "' + _m(it["user_quote"])[:300] + '"')
-            if it["bucket"] == "intent" and it["expected_interpretation"]:
+            if (it["bucket"] == "intent" or it["type"] == "wrong_flow") and it["expected_interpretation"]:
                 md.append("What the user meant (reviewer's reading): " + _m(it["expected_interpretation"])[:300])
-            lines = INV._evidence(transcripts.get(it["finding_id"]), _turns(it["turns"]), EXCERPT_LINES)
+            lines = [_m(line) for line in INV._evidence(transcripts.get(it["finding_id"]), _turns(it["turns"]),
+                                                       EXCERPT_LINES, with_reply=True)]
             if lines:
-                md += ["", "```", *[_m(line) for line in lines], "```"]
+                # a fence longer than any run of ~ inside the lines, so a chat can't close it early
+                fence = "~" * max(3, 1 + max((len(r) for line in lines for r in re.findall(r"~+", line)), default=0))
+                md += ["", fence, *lines, fence]
             md.append("")
         if others:
-            md += ["**Other chats**", "", *[f"- `{it['session_id']}` ({it['day']})" for it in others], ""]
+            md += ["**Other chats**", "", *[f"- `{it['session_id']}` ({it['day']})" for it in others],
+                   *([f"- +{more} more"] if more else []), ""]
     return "\n".join(md).rstrip() + "\n", len(found)

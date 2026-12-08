@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import traceback
@@ -393,7 +394,7 @@ def _range_report(range_: str | None, frm: str | None, to: str | None, journey: 
     rep["group"] = group
     rep["closed"] = closed
     if closed:
-        rep["issues"] = rep["closed_but_seen"]
+        rep["issues"] = rep["closed_issues"]
     return rep
 
 
@@ -511,14 +512,17 @@ def fix_board(group: str | None = None):
 
 
 @router.get("/removed")
-def removed_issues():
-    return BD.removed(today_ist())
+def removed_issues(group: str | None = None):
+    try:
+        return BD.removed(group or None, today_ist())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @router.get("/agent-brief")
 def agent_brief(ids: str = ""):
     parts = [p.strip() for p in ids.split(",")]
-    if not ids.strip() or not all(p.isdigit() for p in parts):
+    if not ids.strip() or not all(re.fullmatch(r"[0-9]{1,9}", p) for p in parts):
         raise HTTPException(400, "ids must be a comma-separated list of issue ids")
     wanted = list(dict.fromkeys(int(p) for p in parts))
     if len(wanted) > BD.MAX_BRIEF_IDS:

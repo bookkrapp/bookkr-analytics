@@ -117,8 +117,8 @@ def build_system(known_false_positives: list[dict]) -> str:
 Your job: find FRICTION — moments where the user lost time or effort — and sort each one into a bucket and the component that caused it. Reviewed findings are routed by that sorting: LLM-caused ones become few-shot / RAG examples or fine-tuning data, everything else becomes an engineering ticket. A wrong owner sends bad data into training, so precision matters more than recall.
 
 ## The three buckets (rule R8)
-- technical: the system broke. A provider, LLM call, payment, fare or booking step failed, a reply was very slow, the app showed an error, or a reply/card never reached the user. Lines like LLM CALL FAILED, BOOKING FAILED, PAYMENT FAILED, FARE EXPIRED, PRICE CHANGED and "something went wrong" are evidence.
-- intent: Bookkr misread the user. A value was captured wrong or dropped, the turn went to the wrong flow, a search ran with values the user didn't give, or the user had to repeat or correct themselves.
+- technical: the system broke. A provider, LLM call, payment, fare or booking step failed, a reply was very slow, the app showed an error, or a reply/card never reached the user. Also technical: the turn went to the wrong flow, or the user saw a wrong or misleading error or status message. Lines like LLM CALL FAILED, BOOKING FAILED, PAYMENT FAILED, FARE EXPIRED, PRICE CHANGED and "something went wrong" are evidence.
+- intent: Bookkr misread the user. A value was captured wrong or dropped, a search ran with values the user didn't give, or the user had to repeat or correct themselves.
 - suggestion: Bookkr understood correctly, but what it OFFERED was poor: results ranked against a stated preference, an unrealistic plan, a wrong or ungrounded answer, irrelevant reply chips, odd airport/date options, or a request Bookkr can't serve (product gap).
 Ask in this order and stop at the first yes: did something break (technical)? was the user's meaning captured wrong (intent)? was the offer poor (suggestion)? A broken provider can look like a misunderstanding, so check technical first.
 
@@ -169,9 +169,9 @@ Bookkr then shows an intent confirmation card ("Here is what I have so far. Woul
 - what_went_wrong: what happened, concretely, in one sentence.
 - why_friction: why this cost the user effort, in one sentence.
 - expected_interpretation:
-  - intent: compact JSON (as a string) of what intent extraction should have produced for user_quote, using Bookkr travel_intent field names where relevant: origin{{name,iata}}, destination{{name,iata}}, departure{{exact_date|start_date,end_date|month}}, return{{...}}, tripType (ONE_WAY|ROUND_TRIP|MULTI_CITY), passengers{{adults,children,infants}}, cabin, budget, groupType, notes; for a wrong flow, {{"flow": "..."}}. Include only the fields involved. Resolve relative dates against the message timestamps shown.
+  - intent: compact JSON (as a string) of what intent extraction should have produced for user_quote, using Bookkr travel_intent field names where relevant: origin{{name,iata}}, destination{{name,iata}}, departure{{exact_date|start_date,end_date|month}}, return{{...}}, tripType (ONE_WAY|ROUND_TRIP|MULTI_CITY), passengers{{adults,children,infants}}, cabin, budget, groupType, notes; for a wrong_flow item (whatever its bucket), {{"flow": "..."}}. Include only the fields involved. Resolve relative dates against the message timestamps shown.
   - suggestion: one or two sentences on what a good response would have offered.
-  - technical: "".
+  - technical: "", except wrong_flow items, which always get {{"flow": "..."}}: the flow the turn should have gone to.
 - guidance: ONE general lesson for the owner that would have prevented this (e.g. "Treat 'kal' as tomorrow relative to the message date", "When the user says 'cheapest', rank by total price"). For technical items, a short engineering note ("Tripjack book failed with errCode 1015: payment amount mismatch"). No user-specific details, no personal names.
 - confidence: 0–1, how sure you are this is real friction a reviewer would agree with, with this bucket and owner.
 - severity: high = user had to repeat/correct a mandatory field, got a wrong search, or a payment/booking failed; medium = extra turns, ignored preference, a failed step they recovered from; low = minor.

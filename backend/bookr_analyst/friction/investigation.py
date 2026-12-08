@@ -81,8 +81,9 @@ def code_paths(section: str) -> list[str]:
 
 # Evidence ------------------------------------------------------------------------------------------------------
 
-def _evidence(transcript, turns: list[int], max_lines: int = 6) -> list[str]:
-    """The turns an occurrence points at, plus the user turn before the first one, as short lines."""
+def _evidence(transcript, turns: list[int], max_lines: int = 6, with_reply: bool = False) -> list[str]:
+    """The turns an occurrence points at, plus the user turn before the first one, as short lines. With with_reply,
+    a flagged USER turn is followed by the assistant reply right after it."""
     if isinstance(transcript, str):
         try:
             transcript = json.loads(transcript)
@@ -96,6 +97,15 @@ def _evidence(transcript, turns: list[int], max_lines: int = 6) -> list[str]:
     prev_user = next((n for n in range(first - 1, 0, -1) if by_t.get(n, {}).get("role") == "USER"), None)
     if prev_user:
         want = [prev_user] + want
+    if with_reply:
+        have = set(want)
+        for n in list(want):
+            if by_t.get(n, {}).get("role") == "USER":
+                reply = next((m for m in range(n + 1, max(by_t, default=n) + 1) if by_t.get(m, {}).get("role") == "ASSISTANT"
+                              and not any(by_t.get(k, {}).get("role") == "USER" for k in range(n + 1, m))), None)
+                if reply and reply not in have:
+                    have.add(reply)
+        want = sorted(have)
     lines = []
     for n in want:
         t = by_t.get(n)
