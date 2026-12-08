@@ -14,8 +14,7 @@ from ..ranges import ist_day
 from . import rupees, utc_iso
 from .booking_detail import EMAIL_PARTS, _method
 from .bookings import PRODUCTS, _DAYS
-from .users import (ACTIVITY_VIEW, APP_PLATFORMS, NOT_ACTIVITY, _by_audience, _is_activity, _is_guest, _none_of,
-                    read_signup_methods, read_signups)
+from .users import ACTIVITY_VIEW, APP_PLATFORMS, NOT_ACTIVITY, _by_audience, _is_activity, _is_guest, _none_of
 
 TOP = 10
 LATEST = 10
@@ -23,6 +22,7 @@ TOP_USERS = 20
 COHORT_WEEKS = 8
 LOOKBACK_DAYS = COHORT_WEEKS * 7
 LATEST_LOOKBACK = timedelta(days=30)
+IST = timedelta(hours=5, minutes=30)
 
 # Returning asks more than "was here": opening Bookkr or signing in isn't using it (Ops NOT_ENGAGEMENT). Events that
 # fire by themselves, and every sign-in, sign-up and sign-out step, are left out on top of NOT_ACTIVITY.
@@ -58,8 +58,32 @@ def _one(con, sql, params):
 # ---- Sign-ups and sources ----
 
 def read_signup_numbers(con, start, end, excluded) -> dict:
-    """New accounts, by method, with a phone number, and the guests started. Compared with the previous window."""
-    return {**read_signups(con, start, end, excluded), **read_signup_methods(con, start, end, excluded)}
+    """New accounts, by method, with a phone number, and the guests started: one `ops.accounts_created` call, and the
+    same definitions as readers/users.py read_signups + read_signup_methods (which Home uses). Compared with the
+    previous window. Email sign-up always sets a password; Google/Apple sets none and writes a UserIdentity; an email
+    user who later links Google stays Email."""
+    p = _p(start, end, excluded)
+    m = _one(
+        con,
+        f"""SELECT count(*)::int AS accounts,
+                count(*) FILTER (WHERE u."passwordHash" IS NOT NULL)::int AS email,
+                count(*) FILTER (WHERE u."passwordHash" IS NULL AND EXISTS (
+                  SELECT 1 FROM "UserIdentity" i WHERE i."userId" = u.id AND i.provider = 'GOOGLE'))::int AS google,
+                count(*) FILTER (WHERE u."passwordHash" IS NULL AND NOT EXISTS (
+                  SELECT 1 FROM "UserIdentity" i WHERE i."userId" = u.id AND i.provider = 'GOOGLE') AND EXISTS (
+                  SELECT 1 FROM "UserIdentity" i WHERE i."userId" = u.id AND i.provider = 'APPLE'))::int AS apple,
+                count(*) FILTER (WHERE u."passwordHash" IS NULL AND NOT EXISTS (
+                  SELECT 1 FROM "UserIdentity" i WHERE i."userId" = u.id))::int AS other,
+                count(*) FILTER (WHERE coalesce(trim(u.phone), '') <> '')::int AS with_phone
+           FROM ops.accounts_created($start::timestamp, $end::timestamp) a
+           JOIN "User" u ON u.id = a.user_id
+          WHERE {live.not_excluded('a.user_id')}""", p) or {}
+    g = _one(
+        con,
+        f"""SELECT count(*)::int AS n FROM "User" u
+          WHERE {live.in_window('u."createdAt"')} AND {live.not_excluded('u.id')}
+            AND (left(u.id, 6) = 'guest_' OR u.email LIKE '%@anonymous.bookkr.local')""", p)
+    return {k: m.get(k, 0) for k in ("accounts", "email", "google", "apple", "other", "with_phone")} | {"guests": g["n"] if g else 0}
 
 
 def read_last_30_min(con, now, excluded) -> int:
@@ -70,37 +94,56 @@ def read_last_30_min(con, now, excluded) -> int:
     return r["n"] if r else 0
 
 
-def read_daily_signups(con, start, end, excluded) -> list[dict]:
-    """One row per IST day, zeros included: new accounts and guest rows made. `[{day, accounts, guests}]`."""
-    rows = _rows(
-        con,
-        f"""WITH {_DAYS},
-     a AS (SELECT {ist_day('created_at')} AS day, count(*)::int AS n
-             FROM ops.accounts_created($start::timestamp, $end::timestamp)
-            WHERE {live.not_excluded('user_id')} GROUP BY 1),
-     g AS (SELECT {ist_day('u."createdAt"')} AS day, count(*)::int AS n
-             FROM "User" u
-            WHERE {live.in_window('u."createdAt"')} AND {live.not_excluded('u.id')}
-              AND (left(u.id, 6) = 'guest_' OR u.email LIKE '%@anonymous.bookkr.local')
-            GROUP BY 1)
-     SELECT to_char(days.day, 'YYYY-MM-DD') AS day, coalesce(a.n, 0) AS accounts, coalesce(g.n, 0) AS guests
-       FROM days LEFT JOIN a ON a.day = days.day LEFT JOIN g ON g.day = days.day
-      ORDER BY days.day""",
-        _p(start, end, excluded))
-    return [{"day": r["day"], "accounts": r["accounts"], "guests": r["guests"]} for r in rows]
+def _ist_days(start, end) -> list[str]:
+    """Every IST calendar day from `start` to `end` (the last instant of the window decides the last day)."""
+    first, last = (start + IST).date(), (end - timedelta(microseconds=1) + IST).date()
+    return [(first + timedelta(days=i)).isoformat() for i in range((last - first).days + 1)]
 
 
-def read_by_signup_source(con, start, end, excluded) -> list[dict]:
-    """New accounts by `User.signupSource`, most first. `[{label, n}]`."""
+def read_signup_breakdown(con, start, end, excluded) -> dict:
+    """What the window's new accounts look like, from one `ops.accounts_created` call and one guests-per-day read:
+    `{daily: [{day, accounts, guests}] (every IST day, zeros included), by_signup_source: [{label, n}] (12),
+    campaigns: [{campaign, signups, booked}] (15)}`. Campaigns: the `utm_campaign` key of each new account's first
+    `visit_attributed` event (looked for from a week before the window), with how many have a confirmed booking."""
+    flights, hotels = PRODUCTS["flights"], PRODUCTS["hotels"]
+    p = _p(start, end, excluded, event_from=start - timedelta(days=7))
     rows = _rows(
         con,
-        f"""SELECT coalesce(nullif(u."signupSource", ''), 'unknown') AS label, count(*)::int AS n
-       FROM ops.accounts_created($start::timestamp, $end::timestamp) a
-       JOIN "User" u ON u.id = a.user_id
-      WHERE {live.not_excluded('a.user_id')}
-      GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 12""",
-        _p(start, end, excluded))
-    return [{"label": mask_text(r["label"], 60), "n": r["n"]} for r in rows]
+        f"""WITH new AS (
+       SELECT a.user_id, a.created_at, nullif(u."signupSource", '') AS src
+         FROM ops.accounts_created($start::timestamp, $end::timestamp) a
+         JOIN "User" u ON u.id = a.user_id
+        WHERE {live.not_excluded('a.user_id')}
+     ), first AS (
+       SELECT DISTINCT ON (e."userId") e."userId" AS user_id, e.properties->>'utm_campaign' AS campaign
+         FROM "AnalyticsEvent" e JOIN new n ON n.user_id = e."userId"
+        WHERE e."eventName" = 'visit_attributed' AND e."eventAt" >= $event_from
+        ORDER BY e."userId", e."eventAt"
+     )
+     SELECT 'd' AS kind, to_char({ist_day('created_at')}, 'YYYY-MM-DD') AS label, count(*)::int AS n, 0 AS n2
+       FROM new GROUP BY 2
+     UNION ALL
+     SELECT 's', coalesce(src, 'unknown'), count(*)::int, 0 FROM new GROUP BY 2
+     UNION ALL
+     SELECT 'c', coalesce(nullif(f.campaign, ''), '(none)'), count(*)::int,
+            count(*) FILTER (WHERE EXISTS (SELECT 1 FROM {flights['table']} b WHERE b."userId" = f.user_id AND {flights['confirmed']})
+                                OR EXISTS (SELECT 1 FROM {hotels['table']} b WHERE b."userId" = f.user_id AND {hotels['confirmed']}))::int
+       FROM first f GROUP BY 2""", p)
+    guests = _rows(
+        con,
+        f"""SELECT to_char({ist_day('u."createdAt"')}, 'YYYY-MM-DD') AS day, count(*)::int AS n
+       FROM "User" u
+      WHERE {live.in_window('u."createdAt"')} AND {live.not_excluded('u.id')}
+        AND (left(u.id, 6) = 'guest_' OR u.email LIKE '%@anonymous.bookkr.local')
+      GROUP BY 1""", p)
+    accounts_by_day = {r["label"]: r["n"] for r in rows if r["kind"] == "d"}
+    guests_by_day = {r["day"]: r["n"] for r in guests}
+    ranked = lambda kind: sorted((r for r in rows if r["kind"] == kind), key=lambda r: (-r["n"], r["label"]))  # noqa: E731
+    return {
+        "daily": [{"day": d, "accounts": accounts_by_day.get(d, 0), "guests": guests_by_day.get(d, 0)} for d in _ist_days(start, end)],
+        "by_signup_source": [{"label": mask_text(r["label"], 60), "n": r["n"]} for r in ranked("s")[:12]],
+        "campaigns": [{"campaign": mask_text(r["label"], 80), "signups": r["n"], "booked": r["n2"]} for r in ranked("c")[:15]],
+    }
 
 
 def read_visitors(con, start, end, excluded) -> list[dict]:
@@ -128,44 +171,27 @@ def read_referrers(con, start, end, excluded) -> list[dict]:
     return [{"label": mask_text(r["label"], 80), "n": r["n"]} for r in rows]
 
 
+# A landing path without its query string or #fragment; a segment that looks like a token (16+ letters and digits) or
+# is only digits becomes `:id`, so one page isn't spread over a thousand ids.
+LANDING_PATH = (r"""regexp_replace(split_part(split_part("landingPath", '?', 1), '#', 1), """
+                r"""'/([A-Za-z0-9]{16,}|[0-9]+)(/|$)', '/:id\2', 'g')""")
+
+
 def read_landing(con, start, end, excluded) -> list[dict]:
-    """Top landing pages (path only, no query string). `[{label, n}]` (visits)."""
+    """Top landing pages (path only). `[{label, n}]` (visits)."""
     rows = _rows(
         con,
-        f"""SELECT coalesce(nullif(split_part("landingPath", '?', 1), ''), '/') AS label, count(*)::int AS n
+        f"""SELECT coalesce(nullif({LANDING_PATH}, ''), '/') AS label, count(*)::int AS n
        FROM "SourceVisit" WHERE {live.in_window()}
       GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT {TOP}""",
         _p(start, end, excluded))
     return [{"label": mask_text(r["label"], 80), "n": r["n"]} for r in rows]
 
 
-def read_campaigns(con, start, end, excluded) -> list[dict]:
-    """The window's new accounts by the UTM campaign of their first `visit_attributed` event (the key `utm_campaign`
-    only), with how many of them have a confirmed booking since. `[{campaign, signups, booked}]`."""
-    flights, hotels = PRODUCTS["flights"], PRODUCTS["hotels"]
-    rows = _rows(
-        con,
-        f"""WITH new AS (
-       SELECT user_id FROM ops.accounts_created($start::timestamp, $end::timestamp)
-        WHERE {live.not_excluded('user_id')}
-     ), first AS (
-       SELECT DISTINCT ON (e."userId") e."userId" AS user_id, e.properties->>'utm_campaign' AS campaign
-         FROM "AnalyticsEvent" e JOIN new n ON n.user_id = e."userId"
-        WHERE e."eventName" = 'visit_attributed'
-        ORDER BY e."userId", e."eventAt"
-     )
-     SELECT coalesce(nullif(f.campaign, ''), '(none)') AS campaign, count(*)::int AS signups,
-            count(*) FILTER (WHERE EXISTS (SELECT 1 FROM {flights['table']} b WHERE b."userId" = f.user_id AND {flights['confirmed']})
-                                OR EXISTS (SELECT 1 FROM {hotels['table']} b WHERE b."userId" = f.user_id AND {hotels['confirmed']}))::int AS booked
-       FROM first f
-      GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 15""",
-        _p(start, end, excluded))
-    return [{"campaign": mask_text(r["campaign"], 80), "signups": r["signups"], "booked": r["booked"]} for r in rows]
-
-
 def read_latest_signups(con, now, excluded) -> list[dict]:
-    """The latest 10 new accounts (whatever the range): time, masked email, method, sign-up source and the platform of
-    the person's first event. `[{at, masked_email, method, source, platform}]`."""
+    """The latest 10 new accounts (whatever the range; no guests, no deleted accounts): time, masked email, method,
+    sign-up source and the platform of the person's first event on their first day. Read straight from "User", newest
+    first. `[{at, masked_email, method, source, platform}]`."""
     rows = _rows(
         con,
         f"""SELECT {utc_iso('u."createdAt"')} AS at, {EMAIL_PARTS},
@@ -173,11 +199,14 @@ def read_latest_signups(con, now, excluded) -> list[dict]:
             EXISTS (SELECT 1 FROM "UserIdentity" i WHERE i."userId" = u.id AND i.provider = 'GOOGLE') AS has_google,
             EXISTS (SELECT 1 FROM "UserIdentity" i WHERE i."userId" = u.id AND i.provider = 'APPLE') AS has_apple,
             u."signupSource" AS source,
-            (SELECT a.platform FROM {ACTIVITY_VIEW} a WHERE a.user_id = u.id ORDER BY a.event_at LIMIT 1) AS platform
-       FROM (SELECT user_id, created_at FROM ops.accounts_created($since::timestamp, $until::timestamp)
-              WHERE {live.not_excluded('user_id')} ORDER BY created_at DESC LIMIT {LATEST}) l
-       JOIN "User" u ON u.id = l.user_id
-      ORDER BY l.created_at DESC""",
+            (SELECT a.platform FROM {ACTIVITY_VIEW} a
+              WHERE a.user_id = u.id AND a.event_at >= u."createdAt" AND a.event_at < u."createdAt" + interval '1 day'
+              ORDER BY a.event_at LIMIT 1) AS platform
+       FROM "User" u
+      WHERE u."createdAt" < $until AND u."createdAt" >= $since AND u."deletedAt" IS NULL
+        AND left(u.id, 6) <> 'guest_' AND u.email NOT LIKE '%@anonymous.bookkr.local'
+        AND {live.not_excluded('u.id')}
+      ORDER BY u."createdAt" DESC LIMIT {LATEST}""",
         {"since": now - LATEST_LOOKBACK, "until": now + timedelta(minutes=5), "excluded": excluded})
     return [{"at": r["at"], "masked_email": mask_email(f"{r['email_first']}@{r['email_domain']}")
              if r["email_first"] and r["email_domain"] else None,
@@ -263,7 +292,7 @@ _HISTOGRAM = [("1 day", 1, 1), ("2 days", 2, 2), ("3–5 days", 3, 5), ("6–10 
 
 
 def read_retention(con, now, excluded) -> dict:
-    """`{came_back_7d_pct, came_back_30d_pct, median_gap_days, cohorts: [{week, size, w1..w7}], days_active_histogram}`.
+    """`{came_back_7d_pct, came_back_30d_pct, cohorts: [{week, size, w1..w7}]}` (read_retention_days has the rest).
     `week` is the Monday of the sign-up week (IST); `wN` is the share of that week's new accounts active in the Nth
     week after it (None until that week is over)."""
     since = now - timedelta(days=LOOKBACK_DAYS)
@@ -292,13 +321,39 @@ def read_retention(con, now, excluded) -> dict:
        FROM r""", p) or {}
     cohort_rows = _rows(
         con,
-        f"""WITH {new}
-     SELECT to_char(date_trunc('week', n.day::timestamp)::date, 'YYYY-MM-DD') AS week,
-            count(DISTINCT n.user_id)::int AS size,
-            ((date_trunc('week', a.day::timestamp)::date - date_trunc('week', n.day::timestamp)::date) / 7)::int AS k,
+        f"""WITH {new}, sz AS (
+       SELECT date_trunc('week', day::timestamp)::date AS wk, count(DISTINCT user_id)::int AS size FROM new GROUP BY 1
+     )
+     SELECT to_char(sz.wk, 'YYYY-MM-DD') AS week, sz.size,
+            ((date_trunc('week', a.day::timestamp)::date - sz.wk) / 7)::int AS k,
             count(DISTINCT a.user_id)::int AS users
-       FROM new n LEFT JOIN act a ON a.user_id = n.user_id AND a.day >= n.day
-      GROUP BY 1, 3 ORDER BY 1 DESC, 3""", p)
+       FROM new n JOIN sz ON sz.wk = date_trunc('week', n.day::timestamp)::date
+       LEFT JOIN act a ON a.user_id = n.user_id AND a.day >= n.day
+      GROUP BY sz.wk, sz.size, 3 ORDER BY sz.wk DESC, 3""", p)
+    def pct(num, den):
+        return round(100 * (num or 0) / den, 1) if den else None
+
+    cohorts: dict[str, dict] = {}
+    for r in cohort_rows:
+        c = cohorts.setdefault(r["week"], {"week": r["week"], "size": r["size"]})
+        if r["k"] is not None and r["k"] >= 1:
+            c[f"w{r['k']}"] = pct(r["users"], r["size"])
+    today = p["today"]
+    out = []
+    for week, c in list(cohorts.items())[:COHORT_WEEKS]:
+        elapsed = (today - timedelta(days=today.weekday()) - date.fromisoformat(week)).days // 7
+        out.append({"week": week, "size": c["size"],
+                    **{f"w{k}": (c.get(f"w{k}", 0.0) if k < elapsed else None) for k in range(1, COHORT_WEEKS)}})
+    return {"came_back_7d_pct": pct(back.get("back7"), back.get("base7")), "came_back_7d_base": back.get("base7", 0),
+            "came_back_30d_pct": pct(back.get("back30"), back.get("base30")), "came_back_30d_base": back.get("base30", 0),
+            "cohorts": out}
+
+
+def read_retention_days(con, now, excluded) -> dict:
+    """`{median_gap_days, days_active_histogram: [{label, users}]}`: accounts active in the last 8 weeks (their own
+    connection: independent of the cohorts)."""
+    since = now - timedelta(days=LOOKBACK_DAYS)
+    p = {"since": since, "excluded": excluded}
     gaps = _one(
         con,
         f"""WITH d AS (
@@ -315,28 +370,11 @@ def read_retention(con, now, excluded) -> dict:
         GROUP BY 1)
      SELECT days, count(*)::int AS users FROM d GROUP BY 1""", p)
 
-    def pct(num, den):
-        return round(100 * (num or 0) / den, 1) if den else None
-
-    cohorts: dict[str, dict] = {}
-    for r in cohort_rows:
-        c = cohorts.setdefault(r["week"], {"week": r["week"], "size": r["size"]})
-        if r["k"] is not None and r["k"] >= 1:
-            c[f"w{r['k']}"] = pct(r["users"], r["size"])
-    today = p["today"]
-    out = []
-    for week, c in list(cohorts.items())[:COHORT_WEEKS]:
-        elapsed = (today - timedelta(days=today.weekday()) - date.fromisoformat(week)).days // 7
-        out.append({"week": week, "size": c["size"],
-                    **{f"w{k}": (c.get(f"w{k}", 0.0) if k < elapsed else None) for k in range(1, COHORT_WEEKS)}})
     counts = {r["days"]: r["users"] for r in hist}
     histogram = [{"label": label, "users": sum(u for d, u in counts.items() if d >= lo and (hi is None or d <= hi))}
                  for label, lo, hi in _HISTOGRAM]
     gap = gaps.get("median_gap")
-    return {"came_back_7d_pct": pct(back.get("back7"), back.get("base7")), "came_back_7d_base": back.get("base7", 0),
-            "came_back_30d_pct": pct(back.get("back30"), back.get("base30")), "came_back_30d_base": back.get("base30", 0),
-            "median_gap_days": None if gap is None else round(float(gap), 1),
-            "cohorts": out, "days_active_histogram": histogram}
+    return {"median_gap_days": None if gap is None else round(float(gap), 1), "days_active_histogram": histogram}
 
 
 # ---- Behaviour (chat based) ----
@@ -398,9 +436,10 @@ def read_outstanding(con, now, excluded) -> dict:
     """Wallet credit customers can spend now, in rupees: `{any, flights, hotels, wallets}` (wallets with a balance)."""
     r = _one(
         con,
-        f"""SELECT coalesce(sum("anyBalance"), 0) / 100.0 AS any, coalesce(sum("flightBalance"), 0) / 100.0 AS flights,
-            coalesce(sum("hotelBalance"), 0) / 100.0 AS hotels,
-            count(*) FILTER (WHERE "anyBalance" + "flightBalance" + "hotelBalance" > 0)::int AS wallets
+        f"""SELECT coalesce(sum(coalesce("anyBalance", 0)), 0) / 100.0 AS any,
+            coalesce(sum(coalesce("flightBalance", 0)), 0) / 100.0 AS flights,
+            coalesce(sum(coalesce("hotelBalance", 0)), 0) / 100.0 AS hotels,
+            count(*) FILTER (WHERE coalesce("anyBalance", 0) + coalesce("flightBalance", 0) + coalesce("hotelBalance", 0) > 0)::int AS wallets
        FROM "Wallet" WHERE {live.not_excluded('"userId"')}""",
         {"excluded": excluded}) or {}
     return {"any": rupees(r.get("any")), "flights": rupees(r.get("flights")), "hotels": rupees(r.get("hotels")),

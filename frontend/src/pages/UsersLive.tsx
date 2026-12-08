@@ -34,11 +34,11 @@ const CountList = ({ rows, head }: { rows: any[]; head: string }) => (
     cols={[{ key: "label", label: head }, { key: "n", label: "Visits", num: true, render: (r) => fmtNum(r.n) }]} />
 );
 
-function useRangeData(path: string, extra: Record<string, any> = {}, enabled = true) {
+function useRangeData(path: string, extra: Record<string, any> = {}) {
   const { rangeParams } = useFilters();
   const q = useApi(path, extra, { pollMs: 60000 });
   const fresh = q.data && isFor(q.data.range, rangeParams());
-  return { ...q, fresh: !!fresh, enabled };
+  return { ...q, fresh: !!fresh };
 }
 
 function Shell({ q, children }: { q: ReturnType<typeof useRangeData>; children: (d: any) => ReactNode }) {
@@ -198,7 +198,7 @@ function Retention() {
       <div className="kpis">
         <KpiC label="Came back within 7 days" n={{ value: r.came_back_7d_pct, prev: null, change: null }} fmt={(v) => `${v}%`} sub={`of ${fmtNum(r.came_back_7d_base)} accounts`} />
         <KpiC label="Came back within 30 days" n={{ value: r.came_back_30d_pct, prev: null, change: null }} fmt={(v) => `${v}%`} sub={`of ${fmtNum(r.came_back_30d_base)} accounts`} />
-        <KpiC label="Median days between active days" n={{ value: r.median_gap_days, prev: null, change: null }} fmt={(v) => String(v)} />
+        <KpiC label="Median days between active days" n={r.median_gap_days == null ? null : { value: r.median_gap_days, prev: null, change: null }} fmt={(v) => String(v)} />
       </div>
       <div className="table-wrap"><div className="table-scroll">
         <table className="heat">
@@ -214,16 +214,19 @@ function Retention() {
         </table>
       </div></div>
       <h3 style={{ marginTop: 14 }}>How many days people were active (last 8 weeks)</h3>
-      <Bars data={r.days_active_histogram} x="label" height={200} series={[{ key: "users", label: "Accounts", color: "var(--series-1)" }]} />
+      {r.days_active_histogram == null ? <Broken why={q.data?.errors?.retention_days} /> : <Bars data={r.days_active_histogram} x="label" height={200} series={[{ key: "users", label: "Accounts", color: "var(--series-1)" }]} />}
     </Card>
   );
 }
 
 function Behaviour() {
   const nav = useNavigate();
+  const { rangeParams } = useFilters();
   const q = useApi("/api/users/activity", { part: "behaviour" });
   if (q.error && !q.data) return <ErrorBox error={q.error} />;
   if (q.loading && !q.data) return <Loading />;
+  // useApi keeps the last answer while a new range loads: never show one range's numbers under another's selection
+  if (q.data && !isFor(q.data.range, rangeParams())) return q.loading || !q.error ? <Loading /> : <ErrorBox error={q.error} />;
   const b = q.data?.behaviour;
   if (!b) return <Card title="Behaviour"><Broken why={q.data?.errors?.behaviour} /></Card>;
   return (
@@ -236,7 +239,7 @@ function Behaviour() {
       </Card>
       <Card title="Most active users" right={<span className="muted small">Click a user for their bookings</span>}>
         <Table rows={b.top_users} empty="No chats in this range."
-          onRow={(r) => nav(`/bookings?user=${encodeURIComponent(r.id)}`)}
+          onRow={(r) => nav(`/bookings/bookings?user=${encodeURIComponent(r.id)}&status=all`)}
           cols={[{ key: "id_short", label: "User" }, { key: "chats", label: "Chats", num: true, render: (r) => fmtNum(r.chats) },
             { key: "bookings", label: "Bookings", num: true, render: (r) => fmtNum(r.bookings) }]} />
       </Card>

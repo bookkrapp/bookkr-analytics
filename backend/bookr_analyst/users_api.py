@@ -10,17 +10,17 @@ behaviour are heavier, so they are read only when asked for (`?part=`) and cache
 from __future__ import annotations
 
 import time
-from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 
 from . import live, live_page
 from .readers.users import read_active_people, read_user_counts
-from .readers.users_page import (read_behaviour, read_by_signup_source, read_campaigns, read_daily_active,
-                                 read_daily_signups, read_entries_by_kind, read_landing, read_last_30_min,
-                                 read_latest_signups, read_outstanding, read_referrals, read_referrers,
-                                 read_retention, read_returning, read_signup_numbers, read_stayed, read_vouchers,
+from .ranges import compare_numbers
+from .readers.users_page import (read_behaviour, read_daily_active, read_entries_by_kind, read_landing,
+                                 read_last_30_min, read_latest_signups, read_outstanding, read_referrals,
+                                 read_referrers, read_retention, read_retention_days, read_returning,
+                                 read_signup_breakdown, read_signup_numbers, read_stayed, read_vouchers,
                                  read_voucher_holders, read_visitors, read_wallet_spent)
 
 router = APIRouter(prefix="/api/users")
@@ -42,36 +42,46 @@ def signups(range: str | None = None, frm: str | None = Query(None, alias="from"
         errors: dict[str, str] = {}
         ids = live.excluded_ids(errors)
         window = lambda f: (lambda con: f(con, r.start, r.end, ids))  # noqa: E731
-        lists = {"daily": window(read_daily_signups), "by_signup_source": window(read_by_signup_source),
-                 "visitors": window(read_visitors), "referrers": window(read_referrers),
-                 "landing": window(read_landing), "campaigns": window(read_campaigns),
-                 "latest": lambda con: read_latest_signups(con, now, ids)}
-        with ThreadPoolExecutor(max_workers=2) as pool:  # two connections for the numbers, one for the lists
-            numbers_job = pool.submit(live_page.compared, r, ids, {"numbers": read_signup_numbers},
-                                      {"last_30_min": lambda con: read_last_30_min(con, now, ids)})
-            lists_job = pool.submit(live_page.read, lists)
-            numbers, numbers_errors = numbers_job.result()
-            rest, rest_errors = lists_job.result()
-        errors.update(numbers_errors)
-        errors.update(rest_errors)
-        return {**_base(r, now, ids), "numbers": numbers["numbers"], "last_30_min": numbers["last_30_min"],
-                **rest, "errors": errors}
+        # three connections at the same time (the pool's size), the reads on each in turn
+        out, read_errors = live_page.read_parallel(
+            {"numbers": window(read_signup_numbers), "last_30_min": lambda con: read_last_30_min(con, now, ids),
+             "latest": lambda con: read_latest_signups(con, now, ids)},
+            {"numbers_prev": lambda con: read_signup_numbers(con, r.prev_start, r.prev_end, ids),
+             "visitors": window(read_visitors), "referrers": window(read_referrers)},
+            {"breakdown": window(read_signup_breakdown), "landing": window(read_landing)})
+        errors.update(read_errors)
+        if "numbers_prev" in errors:  # the numbers keep their values, without a change
+            errors.setdefault("numbers", errors.pop("numbers_prev"))
+        numbers = out["numbers"] and compare_numbers(out["numbers"], out["numbers_prev"])
+        breakdown = out["breakdown"] or {}
+        if "breakdown" in errors:  # one statement feeds all three, so all three share its error
+            why = errors.pop("breakdown")
+            errors.update({k: why for k in ("daily", "by_signup_source", "campaigns")})
+        return {**_base(r, now, ids), "numbers": numbers, "last_30_min": out["last_30_min"],
+                "daily": breakdown.get("daily"), "by_signup_source": breakdown.get("by_signup_source"),
+                "visitors": out["visitors"], "referrers": out["referrers"], "landing": out["landing"],
+                "campaigns": breakdown.get("campaigns"), "latest": out["latest"], "errors": errors}
 
     return live_page.respond(f"users signups {r.key}", f"users:signups:{r.key}", compute)
 
 
+FAILED_PART_TTL_S = live.NUMBERS_TTL_S
+
+
 def _part(label: str, key: str, compute: Callable[[], dict]) -> dict:
-    """`compute()` cached for 5 minutes (the heavy parts), its time logged; 503 when Bookkr's database can't be used."""
-    def timed():
+    """`compute()` cached for 5 minutes (the heavy parts), its time logged. An answer with an error in it is kept for
+    20 s only, so a part that failed once isn't stuck for 5 minutes. 503 when Bookkr's database can't be used."""
+    hit = live._cache_get(key)
+    if hit is not None:
+        return hit
+    try:
         t0 = time.monotonic()
         out = compute()
-        print(f"{label} {round((time.monotonic() - t0) * 1000)} ms", flush=True)
-        return out
-
-    try:
-        return live.cached(key, PART_TTL_S, timed)
     except live.LiveUnavailable as e:
         raise HTTPException(503, str(e)) from None
+    print(f"{label} {round((time.monotonic() - t0) * 1000)} ms", flush=True)
+    live._cache_put(key, FAILED_PART_TTL_S if out["errors"] else PART_TTL_S, out)
+    return out
 
 
 @router.get("/activity")
@@ -84,9 +94,13 @@ def activity(range: str | None = None, frm: str | None = Query(None, alias="from
         def compute_retention():
             errors: dict[str, str] = {}
             ids = live.excluded_ids(errors)
-            out, read_errors = live_page.read({"retention": lambda con: read_retention(con, now, ids)})
+            out, read_errors = live_page.read_parallel(  # the cohorts and the day counts don't need each other
+                {"retention": lambda con: read_retention(con, now, ids)},
+                {"retention_days": lambda con: read_retention_days(con, now, ids)})
             errors.update(read_errors)
-            return {"part": part, "read_at": live_page.iso(now), "retention": out["retention"], "errors": errors}
+            days = out["retention_days"] or {"median_gap_days": None, "days_active_histogram": None}
+            retention = out["retention"] and {**out["retention"], **days}
+            return {"part": part, "read_at": live_page.iso(now), "retention": retention, "errors": errors}
         return _part("users retention", "users:activity:retention", compute_retention)
 
     if part == "behaviour":
