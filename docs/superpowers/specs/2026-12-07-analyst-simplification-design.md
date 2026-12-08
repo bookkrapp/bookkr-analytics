@@ -595,3 +595,38 @@ from the live endpoints is masked. Phase 7's side-by-side comparison with Bookkr
 16. Old pages keep working on the copy, Refresh included, until phase 7 removes them.
 17. The ported readers keep using the `ops` schema Bookkr Ops already created in production.
 18. On a laptop without `BACKEND_URL`, Analyst runs without a login, as today; the deployed app requires it.
+
+---
+
+## 14. Amendments (2026-12-08, after the first UAT review)
+
+Decided by the founder unless marked [call].
+
+1. **Live everywhere except Friction Finder.** Every page except Tech & AI issues reads Bookkr's database live, like
+   Home. The synced copy is used only by the local Friction Finder run.
+2. **A page appears only once its live version ships** (no old copies on show). Today the menu holds Home and Friction
+   Finder; each section below is added as it goes live.
+3. **Layout:** the simplified layout of §4. The founder also uses **Conversations**: it comes back as a live, masked
+   list of chats (filters: booked or not, journey, product) that opens the chat view (§5.14) [call: its own menu
+   entry]. Ratings, server errors and service status live under Tech & AI (§5.12, §5.13).
+4. **Order:** (1) Bookings: list, booking detail with its chat, Payments, Demand; (2) Tech & AI issues and the laptop
+   job; then Users, Funnel, Support, Groups, Conversations, Ratings & errors, Services [call: order after step 2].
+5. **Tech & AI issues: one menu entry, two tabs.** Technical = bucket `technical` (fix lane engineering). AI = buckets
+   `intent` and `suggestion` (fix lanes prompt, RAG, fine-tune, product). Each tab ranks its open issues and has its own
+   action-item download: Technical → the code-agent brief; AI → the RAG pack, prompt rules and fine-tune file.
+   Friction Finder's other tabs fold in as §5.11 describes.
+6. **Same range bar as Home** on Tech & AI issues: Today, Yesterday, 7 days, 30 days, This month, Custom. Issues and
+   counts come from the analysed days inside the range, with "N of M days analysed; not yet: …" and "Last run: …".
+   The Claude-written brief shows when the range matches a period the run wrote (day, last 7 days, week, month);
+   otherwise numbers only [call].
+7. **Statuses:** Open, Planned (the existing `in_progress`), Fixed, Not an issue, Won't fix. Anything but Open leaves
+   the main list (a "Closed" filter shows them). New chats with the same issue attach and count silently. An issue
+   seen again on a day after it was marked Fixed returns, flagged "Back after fix" (the existing regression rule).
+8. **Laptop job:** a macOS launchd job. A config file sets the days of the week, the time and the most days one run
+   may analyse (default 7). Each run: if days are missing, sync once, analyse missing days oldest first up to the
+   limit, group issues, write briefs, refresh the RAG pack; one run at a time (lock); a log file. It uses the Claude
+   CLI login. Results land in the shared database, so UAT shows them as soon as the run ends.
+9. **Region move: not now.** Live pages are kept fast in code (parallel reads, fewer round trips) and stay at a few
+   seconds per range change.
+10. **Founder action:** set `OPS_EXCLUDED_EMAILS` on the Analyst Render service to the Ops board's list (3 accounts),
+    so live numbers match the Ops board exactly.
