@@ -125,12 +125,10 @@ def parse_range(range_: str | None, frm: str | None, to: str | None, now: dateti
         preset = range_ or "today"
         if preset not in PRESETS:
             raise RangeError("Unknown range")
-        if preset != "month":
-            compare = "same"
         (start, end), (prev_start, prev_end) = _preset_windows(preset, now, compare)
-        key = f"month:{compare}" if preset == "month" and compare == "full" else preset
     if preset != "month":
-        compare = "same"
+        compare = "same"                                 # only the month preset has a choice of comparison
+    key = "month:full" if compare == "full" else key if preset == "custom" else preset
     return Range(preset, start, end, prev_start, prev_end, key,
                  _label(start, end), _label(prev_start, prev_end), compare)
 

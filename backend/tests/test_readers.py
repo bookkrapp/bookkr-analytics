@@ -54,7 +54,7 @@ CALLS = {
 P = {"confirmed": 0, "with_wallet": 0, "not_inr": 0, "inr_confirmed": 0, "gbv": 0, "wallet": 0, "cancelled": 0,
      "failed": 0, "abandoned": 0}
 EMPTY = {
-    "products": {"flights": P, "hotels": P},
+    "products": {"flights": {**P, "flights_booked": 0, "tickets_booked": 0}, "hotels": {**P, "room_nights": 0}},
     "daily": [],
     "signups": {"accounts": 0},
     "signup_methods": {"email": 0, "google": 0, "apple": 0, "other": 0, "with_phone": 0, "guests": 0},

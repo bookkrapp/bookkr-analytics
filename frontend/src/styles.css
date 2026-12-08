@@ -466,6 +466,7 @@ details.prio-section > summary h3 { display: inline-flex; }
   .shell.menu-open .menu-scrim { display: block; position: fixed; inset: 0; z-index: 25; background: rgba(0, 0, 0, 0.35); }
   .menu-btn { display: inline-block; }
   .topbar { padding: 12px; }
+  .topbar .controls { min-width: 0; max-width: 100%; }   /* so the date presets scroll inside their row, not the page */
   .content { padding: 12px 12px 48px; }
   .seg { overflow-x: auto; flex-wrap: nowrap; max-width: 100%; }
   .seg button { white-space: nowrap; }

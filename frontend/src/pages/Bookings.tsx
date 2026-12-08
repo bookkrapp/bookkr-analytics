@@ -44,13 +44,15 @@ export default function Bookings() {
   );
 }
 
-function Pair({ name, f, h, fmt, sub }: { name: string; f: Cmp; h: Cmp | null; fmt: (v: any) => ReactNode; sub?: boolean }) {
+function Pair({ name, f, h, fmt, sub, hint }: {
+  name: string; f: Cmp; h: Cmp | null; fmt: (v: any) => ReactNode; sub?: boolean; /** what the row counts, on hover */ hint?: string;
+}) {
   const { vsLabel } = useFilters();
   const cell = (c: Cmp) => c == null || c.value == null ? "—" : fmt(c.value);
   const chg = (c: Cmp) => (c?.change ? <span className="chg">{chgText(c.change, vsLabel)}</span> : null);
   return (
     <>
-      <div>{name}</div>
+      <div title={hint}>{name}</div>
       <div className="r">{cell(f)}{chg(f)}</div>
       <div className="r">{sub ? "—" : cell(h)}{!sub && chg(h)}</div>
     </>
@@ -92,6 +94,12 @@ function BookingsTab({ sp, setParam, openDetail }: {
           <div className="nums-grid">
             <div className="h" /><div className="h r">Flights</div><div className="h r">Hotels</div>
             <Pair name="Confirmed" f={F.confirmed} h={H.confirmed} fmt={fmtNum} />
+            <Pair name="Flights booked" f={F.flights_booked} h={null} fmt={fmtNum} sub
+                  hint="One per direction of travel in the confirmed bookings: one-way 1, return 2 (a connection counts once)" />
+            <Pair name="Tickets booked" f={F.tickets_booked} h={null} fmt={fmtNum} sub
+                  hint="A seat for one traveller on one flight: 2 travellers on a return trip = 4" />
+            <Pair name="Room nights" f={null} h={H.room_nights} fmt={fmtNum}
+                  hint="Nights × rooms in the confirmed hotel bookings: 1 night in 4 rooms = 4" />
             <Pair name="GBV" f={F.gbv} h={H.gbv} fmt={fmtINR} />
             <Pair name="Card / UPI" f={F.card} h={H.card} fmt={fmtINR} />
             <Pair name="Wallet" f={F.wallet} h={H.wallet} fmt={fmtINR} />

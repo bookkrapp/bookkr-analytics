@@ -46,7 +46,7 @@ function RangePicker() {
     setCustom(draft);
   };
   return (
-    <div style={{ display: "inline-flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+    <div style={{ display: "inline-flex", gap: 8, alignItems: "center", flexWrap: "wrap", maxWidth: "100%" }}>
       <div className="seg" role="group" aria-label="Date range">
         {PRESETS.map((r) => (
           <button key={r.key} className={preset === r.key ? "on" : ""} onClick={() => setPreset(r.key)}>{r.label}</button>

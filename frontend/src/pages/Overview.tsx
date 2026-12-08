@@ -41,7 +41,7 @@ export default function Overview() {
             <Kpi label="Bookings (flights)" info="bookings" value={fmtNum(k.bookings)} cur={k.bookings} prev={p.bookings}
                  sub={`${fmtNum(k.booking_attempts)} attempts`} />
             <Kpi label="GMV" info="gmv" value={fmtINR(k.gmv)} cur={k.gmv} prev={p.gmv} sub={`Avg ${fmtINR(k.avg_booking_value)} / booking`} />
-            <Kpi label="Chat → booking" info="conversion" value={`${k.conversion_pct}%`} cur={k.conversion_pct} prev={p.conversion_pct} rate
+            <Kpi label="Chat → booking" info="conversion" value={`${k.conversion_pct}%`} cur={k.conversion_pct} prev={p.conversion_pct}
                  sub={`${k.sessions_booked} of ${k.sessions} sessions`} />
             <Kpi label="LLM cost" info="llm_cost" value={fmtUSD(k.llm_cost_usd)} cur={k.llm_cost_usd} prev={p.llm_cost_usd} invert
                  sub={k.bookings ? `${fmtUSD(k.llm_cost_usd / k.bookings)} per booking` : undefined} />

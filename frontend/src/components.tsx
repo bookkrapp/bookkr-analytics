@@ -74,13 +74,10 @@ export function Empty({ text = "No data for this period." }: { text?: string }) 
   return <div className="empty">{text}</div>;
 }
 
-export function Kpi({ label, value, cur, prev, sub, invert, info, rate }: {
+/** KPI tile for the synced (older) pages, which compute their own previous period and ignore the month toggle. */
+export function Kpi({ label, value, cur, prev, sub, invert, info }: {
   label: string; value: ReactNode; cur?: number; prev?: number; sub?: ReactNode; invert?: boolean; info?: string;
-  /** A percentage or average: always a change, never "% of last month reached". */
-  rate?: boolean;
 }) {
-  const { vsLabel, compare, preset, lastMonth } = useFilters();
-  const reached = preset === "month" && compare === "full" && !rate && cur != null && prev ? Math.round((cur / prev) * 100) : null;
   const d = delta(cur, prev);
   const good = d == null ? null : invert ? d < 0 : d > 0;
   return (
@@ -90,7 +87,7 @@ export function Kpi({ label, value, cur, prev, sub, invert, info, rate }: {
       <div className="sub">
         {d != null ? (
           <span className={d === 0 ? "" : good ? "up" : "down"}>
-            {reached != null ? `${reached}% of ${lastMonth}` : `${d > 0 ? "▲" : d < 0 ? "▼" : "■"} ${Math.abs(d)}% ${vsLabel === "vs previous" ? "vs previous period" : vsLabel}`}
+            {d > 0 ? "▲" : d < 0 ? "▼" : "■"} {Math.abs(d)}% vs previous period
           </span>
         ) : (
           sub ?? <span>&nbsp;</span>
