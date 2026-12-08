@@ -174,3 +174,11 @@ Append-only. Newest at the bottom. See `CLAUDE.md`.
 **Summary:** Task 4: Bookings tabs (bookings, payments, demand), booking detail drawer, chat page, Home tile links
 
 **Files:** _none in the working tree — already committed?_
+
+---
+
+## 2026-12-08 14:59 IST · `live-sections`
+
+**Summary:** frontend review fixes (paged lists, drawer, phone cards)
+
+**Files:** _none in the working tree — already committed?_
