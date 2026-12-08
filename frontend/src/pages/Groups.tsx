@@ -116,6 +116,7 @@ export default function Groups() {
       {head}
       <div className="muted small">{data.range?.label} · Updated {updatedAt(data.read_at)}</div>
 
+      <div className="muted small">Activity tiles count what happened in this period, in any group (also groups formed earlier).</div>
       <div className="kpis">
         {kpi("Groups formed", "formed")}
         {kpi("Members joined", "members_joined", "not counting the creator")}
@@ -141,7 +142,7 @@ export default function Groups() {
 
       {open && <GroupDetail key={open} id={open} onClose={() => set("g", null)} />}
 
-      <Card title="Groups formed in this period"
+      <Card title="Groups formed in this period (counts over each group's whole life)"
             right={<span className="seg" role="group" aria-label="Stage">
               <button className={stage === "" ? "on" : ""} onClick={() => set("stage", null)}>All</button>
               {STAGES.map(([k, l]) => <button key={k} className={stage === k ? "on" : ""} onClick={() => set("stage", k)}>{l}</button>)}
