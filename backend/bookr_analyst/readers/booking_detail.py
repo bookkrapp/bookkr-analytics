@@ -198,10 +198,11 @@ def _method(u: dict) -> str:
 
 
 def read_user(con, product: str, booking_id: str) -> dict | None:
-    """Who booked: `{id_short, guest, signed_up_at, method, source, masked_email, bookings: {flights, hotels}, chats}`.
+    """Who booked: `{id, id_short, guest, signed_up_at, method, source, masked_email, bookings: {flights, hotels},
+    chats}`. `id` is Bookkr's internal account id (not personal data), for the link to all their bookings.
     Method is None for a guest. Bookings are confirmed ones to date, per product; chats are the ones they started.
     The sign-up tests are EXISTS booleans, so passwordHash is only ever tested."""
-    u = db.one(con, f"""SELECT left(u.id, 8) AS id_short, left(u.id, 6) = 'guest_' AS guest,
+    u = db.one(con, f"""SELECT u.id, left(u.id, 8) AS id_short, left(u.id, 6) = 'guest_' AS guest,
             {utc_iso('u."createdAt"')} AS signed_up_at,
             EXISTS (SELECT 1 FROM "User" p WHERE p.id = u.id AND p."passwordHash" IS NOT NULL) AS has_password,
             EXISTS (SELECT 1 FROM "UserIdentity" i WHERE i."userId" = u.id AND i.provider = 'GOOGLE') AS has_google,
@@ -217,7 +218,7 @@ def read_user(con, product: str, booking_id: str) -> dict | None:
     if u is None:
         return None
     first, domain = u["email_first"], u["email_domain"]
-    return {"id_short": u["id_short"], "guest": bool(u["guest"]), "signed_up_at": u["signed_up_at"],
+    return {"id": u["id"], "id_short": u["id_short"], "guest": bool(u["guest"]), "signed_up_at": u["signed_up_at"],
             "method": None if u["guest"] else _method(u), "source": u["source"],
             "masked_email": mask_email(f"{first}@{domain}") if first and domain else None,
             "bookings": {"flights": u["flights"], "hotels": u["hotels"]}, "chats": u["chats"]}

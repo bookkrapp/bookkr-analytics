@@ -1,7 +1,7 @@
 """Bookings › Bookings, read live from Bookkr's production database (spec §5.2).
 
     GET /api/bookings                      numbers per product (compared with the previous window) and per day
-    GET /api/bookings/list                 one page of bookings, filtered by product and status
+    GET /api/bookings/list                 one page of bookings, filtered by product, status and (optionally) user
     GET /api/bookings/payments             Razorpay attempts, success rate, reasons, refunds (spec §5.3)
     GET /api/bookings/payments/list        one page of attempts, filtered by method and status
     GET /api/bookings/demand               searches against bookings, top routes, airlines, cities (spec §5.4)
@@ -53,25 +53,21 @@ def bookings(range: str | None = None, frm: str | None = Query(None, alias="from
     def compute():
         errors: dict[str, str] = {}
         ids = live.excluded_ids(errors)
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            numbers_job = pool.submit(live_page.compared, r, ids, {"numbers": _numbers})
-            daily_job = None
-            if r.preset not in ("today", "yesterday"):  # one day needs no chart
-                daily_job = pool.submit(live_page.read,
-                                        {"daily": lambda con: read_daily_bookings(con, r.start, r.end, ids)})
-            numbers, numbers_errors = numbers_job.result()
-            daily, daily_errors = daily_job.result() if daily_job else ({"daily": None}, {})
-        errors.update(numbers_errors)
-        errors.update(daily_errors)
+        daily = {}
+        if r.preset not in ("today", "yesterday"):  # one day needs no chart
+            daily["daily"] = lambda con: read_daily_bookings(con, r.start, r.end, ids)
+        out, read_errors = live_page.compared(r, ids, {"numbers": _numbers}, daily)
+        errors.update(read_errors)
         return {"range": live_page.range_info(r), "read_at": live_page.iso(now), "excluded_accounts": len(ids),
-                "numbers": numbers["numbers"], "daily": daily["daily"], "errors": errors}
+                "numbers": out["numbers"], "daily": out.get("daily"), "errors": errors}
 
     return live_page.respond(f"bookings {r.key}", f"bookings:{r.key}", compute)
 
 
 @router.get("/bookings/list")
 def booking_list(range: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None,
-                 product: ListProduct = "all", status: ListStatus = "confirmed", offset: int = Query(0, ge=0)):
+                 product: ListProduct = "all", status: ListStatus = "confirmed", offset: int = Query(0, ge=0),
+                 user: str | None = Query(None, min_length=1, max_length=100)):
     now = live_page.utcnow()
     r = live_page.range_or_400(range, frm, to, now)
 
@@ -79,14 +75,15 @@ def booking_list(range: str | None = None, frm: str | None = Query(None, alias="
         errors: dict[str, str] = {}
         ids = live.excluded_ids(errors)
         out, read_errors = live_page.read(
-            {"list": lambda con: read_booking_list(con, r.start, r.end, ids, product, status, offset)})
+            {"list": lambda con: read_booking_list(con, r.start, r.end, ids, product, status, offset, user)})
         errors.update(read_errors)
         page = out["list"]
         return {"rows": page and page["rows"], "total": page and page["total"], "offset": offset, "limit": LIST_LIMIT,
                 "errors": errors}
 
     key = f"{r.key}:{product}:{status}:{offset}"
-    return live_page.respond(f"bookings list {key}", f"bookings:list:{key}", compute)
+    label = f"bookings list {key}" + (" one user" if user else "")  # no ids in the log
+    return live_page.respond(label, f"bookings:list:{key}:{user or ''}", compute)
 
 
 @router.get("/bookings/payments")

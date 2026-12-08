@@ -16,8 +16,6 @@ PRODUCTS = {
         # (BookingPaymentService's ABANDONED_REASON); nothing failed.
         "failed": "status::text = 'FAILED' AND \"failureReason\" IS DISTINCT FROM 'User abandoned payment'",
         "abandoned": "status::text = 'FAILED' AND \"failureReason\" = 'User abandoned payment'",
-        # Started, not settled: the checkout is open, the payment is in, or TripJack has not answered yet.
-        "pending": "status::text IN ('PENDING', 'PENDING_BOOK', 'PENDING_PAYMENT')",
     },
     "hotels": {
         "table": '"HotelBookingState"',
@@ -28,8 +26,6 @@ PRODUCTS = {
         # An abandoned hotel checkout never leaves INITIATED, so FAILED is a real failure.
         "failed": "status::text IN ('FAILED', 'ABORTED')",
         "abandoned": "FALSE",  # none: hotels have no abandoned state
-        "pending": "status::text IN ('INITIATED', 'ORDER_CREATED', 'AUTHORIZED', 'BOOK_PENDING', 'CAPTURE_PENDING', "
-                   "'VOID_PENDING')",
     },
 }
 
@@ -169,6 +165,19 @@ STATUSES = ("confirmed", "pending", "failed", "cancelled", "abandoned", "all")
 LIST_PRODUCTS = ("all", "flights", "hotels")
 FAILURE_REASON_MAX = 200
 
+# The list's status chips. Confirmed, failed, cancelled and abandoned are the numbers' definitions (PRODUCTS), with
+# two additions for hotels so every state has a chip: a hold or a cancellation under way is pending, a refunded
+# booking is cancelled. The numbers keep the Ops board's definitions. Pending is started, not settled: the checkout
+# is open, the payment is in, or TripJack has not answered yet.
+LIST_GROUPS = {
+    "flights": {**{g: PRODUCTS["flights"][g] for g in ("confirmed", "failed", "cancelled", "abandoned")},
+                "pending": "status::text IN ('PENDING', 'PENDING_BOOK', 'PENDING_PAYMENT')"},
+    "hotels": {**{g: PRODUCTS["hotels"][g] for g in ("confirmed", "failed", "abandoned")},
+               "cancelled": "status::text IN ('CANCELLED', 'REFUNDED')",
+               "pending": "status::text IN ('INITIATED', 'ORDER_CREATED', 'AUTHORIZED', 'BOOK_PENDING', "
+                          "'CAPTURE_PENDING', 'VOID_PENDING', 'ON_HOLD', 'CANCELLATION_PENDING')"},
+}
+
 _LIST_COLUMNS = {
     "flights": {"origin": FLIGHT_ORIGIN, "destination": FLIGHT_DESTINATION, "hotel_name": "NULL::text",
                 "airline": FLIGHT_AIRLINE, "legs": FLIGHT_LEGS, "travellers": FLIGHT_TRAVELLERS},
@@ -177,9 +186,10 @@ _LIST_COLUMNS = {
 }
 
 
-def _list_branch(name: str, status: str) -> str:
+def _list_branch(name: str, status: str, one_user: bool) -> str:
     p, c = PRODUCTS[name], _LIST_COLUMNS[name]
-    picked = "TRUE" if status == "all" else p[status]
+    picked = "TRUE" if status == "all" else LIST_GROUPS[name][status]
+    whose = '"userId" = $user' if one_user else live.not_excluded('"userId"')
     return f"""SELECT '{name}' AS product, id, "createdAt" AS created, {utc_iso('"createdAt"')} AS created_at,
               {c['origin']} AS origin, {c['destination']} AS destination, {c['hotel_name']} AS hotel_name,
               {c['airline']} AS airline, {c['legs']} AS legs, {c['travellers']} AS travellers,
@@ -187,21 +197,26 @@ def _list_branch(name: str, status: str) -> str:
               status::text AS status, "failureReason" AS failure_reason, left("userId", 8) AS user_short,
               left("userId", 6) = 'guest_' AS guest, "chatSessionId" AS chat_session_id
          FROM {p['table']}
-        WHERE {live.in_window()} AND {live.not_excluded('"userId"')} AND ({picked})"""
+        WHERE {live.in_window()} AND {whose} AND ({picked})"""
 
 
 def _route(origin, destination) -> str | None:
     return " → ".join(x for x in (origin, destination) if x) or None
 
 
-def read_booking_list(con, start, end, excluded, product: str, status: str, offset: int) -> dict:
+def read_booking_list(con, start, end, excluded, product: str, status: str, offset: int,
+                      user: str | None = None) -> dict:
     """One page (50, newest first) of the window's bookings: `{rows, total}`. `product` is all, flights or hotels;
-    `status` a group of PRODUCTS (confirmed, pending, failed, cancelled, abandoned) or all. Amounts are INR only (None
-    otherwise); a failure reason is masked and cut to 200 characters. The total comes back even past the last page."""
+    `status` a LIST_GROUPS group (confirmed, pending, failed, cancelled, abandoned) or all. `user` keeps one account's
+    bookings (exact id), whoever it is: asked for by name, like a booking opened by id, so the excluded accounts don't
+    apply. Amounts are INR only (None otherwise); a failure reason is masked and cut to 200 characters. The total
+    comes back even past the last page."""
     if product not in LIST_PRODUCTS or status not in STATUSES:
         raise ValueError(f"unknown product or status: {product!r}, {status!r}")
     names = ("flights", "hotels") if product == "all" else (product,)
-    union = "\n        UNION ALL\n        ".join(_list_branch(n, status) for n in names)
+    union = "\n        UNION ALL\n        ".join(_list_branch(n, status, user is not None) for n in names)
+    params = {"start": start, "end": end, "offset": offset, **({"user": user} if user is not None else
+                                                                {"excluded": excluded})}
     rows = db.rows(
         con,
         f"""WITH b AS (
@@ -212,7 +227,7 @@ def read_booking_list(con, start, end, excluded, product: str, status: str, offs
        FROM (SELECT count(*)::int AS total FROM b) t
        LEFT JOIN page ON TRUE
       ORDER BY page.created DESC, page.product, page.id""",
-        {"start": start, "end": end, "excluded": excluded, "offset": offset},
+        params,
     )
     return {"rows": [_list_row(r) for r in rows if r["id"] is not None], "total": rows[0]["total"] if rows else 0}
 

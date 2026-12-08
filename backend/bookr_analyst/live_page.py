@@ -48,8 +48,8 @@ def read(name_readers: dict[str, Callable[[object], T]]) -> tuple[dict[str, T | 
     """One read-only transaction, one live.section per reader, in order: `({name: value or None}, errors)`."""
     errors: dict[str, str] = {}
     with live.transaction() as con:
-        out = {name: live.section(con, name, lambda read=read: read(con), errors)
-               for name, read in name_readers.items()}
+        out = {name: live.section(con, name, lambda fn=fn: fn(con), errors)
+               for name, fn in name_readers.items()}
     return out, errors
 
 
@@ -64,22 +64,26 @@ def read_parallel(*groups: dict[str, Callable[[object], T]]) -> tuple[dict[str, 
     return out, errors
 
 
-def compared(r: Range, ids: list[str],
-             readers: dict[str, WindowReader]) -> tuple[dict[str, dict | None], dict[str, str]]:
+def compared(r: Range, ids: list[str], readers: dict[str, WindowReader],
+             current_only: dict[str, Callable[[object], T]] | None = None) -> tuple[dict, dict[str, str]]:
     """Every reader for the current and the previous window, the two windows read at the same time (a transaction
     each): `({name: compare_numbers(current, previous) or None}, errors)`. A section that failed in the current window
     is None; one that failed only in the previous window keeps its values without a change, and its error is still
-    reported."""
-    def window(start, end):
-        return read({name: (lambda con, f=f: f(con, start, end, ids)) for name, f in readers.items()})
+    reported. `current_only` readers (`con -> value`) run in the current window's transaction after the others and
+    come back as they are, so a page needs two connections, not three."""
+    current_only = current_only or {}
+
+    def window(start, end, extra):
+        return read({**{name: (lambda con, f=f: f(con, start, end, ids)) for name, f in readers.items()}, **extra})
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        cur_job = pool.submit(window, r.start, r.end)
-        prev_job = pool.submit(window, r.prev_start, r.prev_end)
+        cur_job = pool.submit(window, r.start, r.end, current_only)
+        prev_job = pool.submit(window, r.prev_start, r.prev_end, {})
         (cur, errors), (prev, prev_errors) = cur_job.result(), prev_job.result()
     for name, message in prev_errors.items():
         errors.setdefault(name, message)
-    return {name: None if cur[name] is None else compare_numbers(cur[name], prev[name]) for name in readers}, errors
+    out = {name: None if cur[name] is None else compare_numbers(cur[name], prev[name]) for name in readers}
+    return {**out, **{name: cur[name] for name in current_only}}, errors
 
 
 def respond(label: str, key: str, compute: Callable[[], T]) -> T:

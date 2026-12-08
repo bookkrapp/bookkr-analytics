@@ -143,3 +143,13 @@ Append-only. Newest at the bottom. See `CLAUDE.md`.
 **Summary:** Tech & AI issues frontend (TechAI.tsx, nav, redirects, merge UI)
 
 **Files:** _none in the working tree — already committed?_
+
+---
+
+## 2026-12-08 12:44 IST · `live-sections`
+
+**Summary:** Task 1 follow-up: UPI ids masked ([upi]); hotel ON_HOLD/CANCELLATION_PENDING pending and REFUNDED cancelled in the bookings list only; /api/bookings/list?user= (one account, range kept, exclusion not applied) and user.id in the booking detail; /api/bookings reads daily in the current window's transaction (2 connections); live_page.read lambda rename
+
+**Notes:** 216 tests green, frontend build green; endpoints re-run read-only against production via the local server (stopped).
+
+**Files:** `backend/bookr_analyst/bookings_api.py`, `backend/bookr_analyst/live_page.py`, `backend/bookr_analyst/masking.py`, `backend/bookr_analyst/readers/booking_detail.py`, `backend/bookr_analyst/readers/bookings.py`, `backend/tests/test_bookings_api.py`

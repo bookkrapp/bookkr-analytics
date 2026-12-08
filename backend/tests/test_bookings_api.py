@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from bookr_analyst import api, auth, bookings_api, live, live_page
-from bookr_analyst.masking import mask_email
+from bookr_analyst.masking import mask_email, mask_text
 from bookr_analyst.ranges import parse_range
 from bookr_analyst.readers import booking_detail, bookings
 from test_readers import END, EX, START, FakeCon, PERSONAL, _placeholders, _select_list, _strip_groups
@@ -97,6 +97,9 @@ def test_bookings_compares_windows(env):
     assert env.cons["products"][0] is not env.cons["products"][1]
     assert body["daily"] == [{"day": "2026-12-06", "flights": 1, "hotels": 0, "flights_gbv": 5000.0, "hotels_gbv": 0}]
     assert env.calls["daily"] == [(R7.start, R7.end, ["u1"])]
+    # daily is read in the current window's transaction: the page needs two connections, not three
+    current = env.cons["products"][[c[0] for c in env.calls["products"]].index(R7.start)]
+    assert env.cons["daily"][0] is current
     assert body["range"] == {"preset": "7d", "label": R7.label, "previous_label": R7.previous_label, "from": None, "to": None}
     assert body["read_at"] == "2026-12-07T10:00:00Z"
     assert body["excluded_accounts"] == 1
@@ -163,16 +166,25 @@ def test_list_filters_status_and_pages(env):
     r = env.client.get("/api/bookings/list?range=7d&product=hotels&status=pending&offset=50")
     assert r.status_code == 200
     assert r.json() == {"rows": [{"id": "fb1"}], "total": 61, "offset": 50, "limit": 50, "errors": {}}
-    assert env.calls["list"] == [(R7.start, R7.end, ["u1"], "hotels", "pending", 50)]
+    assert env.calls["list"] == [(R7.start, R7.end, ["u1"], "hotels", "pending", 50, None)]
+
+
+def test_list_filters_to_one_user(env):
+    r = env.client.get("/api/bookings/list?range=30d&status=all&user=user-123")
+    assert r.status_code == 200
+    rng = parse_range("30d", None, None, NOW)
+    assert env.calls["list"] == [(rng.start, rng.end, ["u1"], "all", "all", 0, "user-123")]
+    env.client.get("/api/bookings/list?range=30d&status=all")  # another user's list is not the cached one
+    assert env.calls["list"][-1][-1] is None and len(env.calls["list"]) == 2
 
 
 def test_list_defaults_to_confirmed_newest_page(env):
     env.client.get("/api/bookings/list")
     rng = parse_range("today", None, None, NOW)
-    assert env.calls["list"] == [(rng.start, rng.end, ["u1"], "all", "confirmed", 0)]
+    assert env.calls["list"] == [(rng.start, rng.end, ["u1"], "all", "confirmed", 0, None)]
 
 
-@pytest.mark.parametrize("query", ["status=done", "product=trains", "offset=-1"])
+@pytest.mark.parametrize("query", ["status=done", "product=trains", "offset=-1", "user="])
 def test_list_rejects_unknown_filters(env, query):
     assert env.client.get(f"/api/bookings/list?{query}").status_code == 422
 
@@ -250,6 +262,14 @@ def test_masked_email():
     assert mask_email("not an address") is None
 
 
+def test_upi_ids_masked():
+    assert "[upi]" in mask_text("failed for john@okaxis") and "john" not in mask_text("failed for john@okaxis")
+    assert mask_text("write to ab@gmail.com") == "write to [email]"
+    out = mask_text("paid from 9876543210@ybl today")
+    assert out == "paid from [upi] today" and not re.search(r"\d", out) and "ybl" not in out
+    assert mask_text("john.doe-1@paytm, x_y@oksbi.") == "[upi], [upi]."
+
+
 # ---- the readers, against the recording connection ----
 
 FLIGHT_ROW = {"id": "fb1", "status": "FAILED", "created_at": "2026-12-07T05:00:00Z", "ticketed_at": None,
@@ -262,7 +282,7 @@ HOTEL_ROW = {**FLIGHT_ROW, "id": "hb1", "status": "CONFIRMED", "amount": 7000.0,
              "confirmation_email_sent": None, "hotel_name": "Sea View", "room_name": "Deluxe",
              "check_in": "2026-12-20", "check_out": "2026-12-23T00:00:00.000Z", "is_hold": False, "refund": None,
              "cancellation_charge": 150.0}
-USER_ROW = {"id_short": "abcd1234", "guest": False, "signed_up_at": "2026-11-01T00:00:00Z", "has_password": False,
+USER_ROW = {"id": "abcd1234-full-user-id", "id_short": "abcd1234", "guest": False, "signed_up_at": "2026-11-01T00:00:00Z", "has_password": False,
             "has_google": True, "has_apple": True, "source": "instagram", "email_first": "a", "email_domain": "gmail.com", "flights": 2, "hotels": 0, "chats": 5}
 
 
@@ -284,6 +304,7 @@ READERS = {
     "daily_bookings": lambda c: bookings.read_daily_bookings(c, START, END, EX),
     **{f"list:{p}:{s}": (lambda c, p=p, s=s: bookings.read_booking_list(c, START, END, EX, p, s, 0))
        for p in ("all", "flights", "hotels") for s in bookings.STATUSES},
+    "list:user": lambda c: bookings.read_booking_list(c, START, END, EX, "all", "all", 0, "user-123"),
 }
 # Whole JSON documents never leave the database: only sub-keys (->, #>) are read.
 WHOLE_JSON = re.compile(r'"(fareSnapshotJson|bookRequestJson|bookResponseJson|conditionsJson|pricingRules|gstInfoJson|'
@@ -384,7 +405,7 @@ def test_hotel_booking_stay():
 
 def test_user_email_is_masked_and_guest_has_no_method():
     out = booking_detail.read_user(FakeCon(_answer), "flights", "fb1")
-    assert out == {"id_short": "abcd1234", "guest": False, "signed_up_at": "2026-11-01T00:00:00Z", "method": "google",
+    assert out == {"id": "abcd1234-full-user-id", "id_short": "abcd1234", "guest": False, "signed_up_at": "2026-11-01T00:00:00Z", "method": "google",
                    "source": "instagram", "masked_email": "a•••@gmail.com", "bookings": {"flights": 2, "hotels": 0},
                    "chats": 5}
     guest = {**USER_ROW, "guest": True, "has_google": False, "email_domain": "anonymous.bookkr.local"}
@@ -458,6 +479,31 @@ def test_list_sql_follows_product_status_and_page():
     con = FakeCon()
     bookings.read_booking_list(con, START, END, EX, "flights", "pending", 0)
     assert "'PENDING_PAYMENT'" in con.sent[0][0] and '"HotelBookingState"' not in con.sent[0][0]
+
+
+def test_list_hotel_holds_and_refunds_have_a_group():
+    """In the list a hotel on hold or being cancelled is pending, a refunded one cancelled; the numbers keep the Ops
+    board's definitions (cancelled is CANCELLED only)."""
+    def sql(status):
+        con = FakeCon()
+        bookings.read_booking_list(con, START, END, EX, "hotels", status, 0)
+        return con.sent[0][0]
+    assert "'ON_HOLD'" in sql("pending") and "'CANCELLATION_PENDING'" in sql("pending")
+    assert "'REFUNDED'" in sql("cancelled") and "'CANCELLED'" in sql("cancelled")
+    for status in ("confirmed", "failed", "abandoned"):
+        assert not re.search("ON_HOLD|CANCELLATION_PENDING|REFUNDED", sql(status))
+    con = FakeCon()
+    bookings.read_products(con, START, END, EX)
+    assert "REFUNDED" not in con.sent[1][0] and "status::text = 'CANCELLED'" in con.sent[1][0]
+
+
+def test_list_for_one_user_matches_that_user_only():
+    con = FakeCon()
+    bookings.read_booking_list(con, START, END, EX, "all", "all", 0, "user-123")
+    sql, params = con.sent[0]
+    assert sql.count('"userId" = $user') == 2 and params["user"] == "user-123"
+    assert "$start" in sql and "$end" in sql  # still the range
+    assert "$excluded" not in sql and "excluded" not in params  # asked for by name, so shown whoever it is
 
 
 def test_daily_bookings_rows_and_gbv():
