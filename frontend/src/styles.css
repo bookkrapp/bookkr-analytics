@@ -532,3 +532,19 @@ details.prio-section > summary h3 { display: inline-flex; }
   .has-sel { padding-bottom: 110px; }
   .sel-bar { position: fixed; left: 8px; right: 8px; bottom: 8px; margin: 0; }
 }
+
+/* Table accordion (expand prop): the ▸ column and the panel row under an open row */
+th.exp, td.exp { width: 28px; padding-right: 0; }
+.exp-btn { background: none; border: 0; color: var(--text-muted); cursor: pointer; font-size: 14px; padding: 2px 4px; line-height: 1; }
+.exp-btn:hover, tr.is-open .exp-btn { color: var(--text); }
+tr.is-open > td { border-bottom: 0; }
+tr.expand-row > td { background: var(--surface-1); padding: 10px 14px 14px; white-space: normal; }
+.gist p { margin: 0 0 6px; line-height: 1.5; max-width: 80ch; }
+@media (max-width: 800px) {
+  .cards-mobile td.exp { justify-content: flex-start; }
+  .cards-mobile td.exp::before { content: none; }
+  .cards-mobile tr.is-open { border-radius: 8px 8px 0 0; margin-bottom: 0; border-bottom: 0; }
+  .cards-mobile tr.expand-row { border-top: 0; border-radius: 0 0 8px 8px; margin-top: 0; }
+  .cards-mobile tr.expand-row > td { display: block; background: none; padding: 4px 0 6px; }
+  .cards-mobile tr.expand-row > td::before { content: none; }
+}

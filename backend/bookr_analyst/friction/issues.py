@@ -449,7 +449,7 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
         score = round(x["users"] * (x["sev"] or 0), 1)
         issues.append({
             "id": iid, "title": m["title"], "theme": m.get("theme") or "Other", "description": m["description"],
-            "bucket": m["bucket"], "owner": m["owner"],
+            "gist": m.get("gist"), "bucket": m["bucket"], "owner": m["owner"],
             "owner_label": TX.OWNER_LABEL.get(m["owner"], m["owner"]), "fix_lane": m["fix_lane"],
             "lane_label": TX.FIX_LANE_LABEL.get(m["fix_lane"], m["fix_lane"]),
             "recommended_fix": m["recommended_fix"], "lesson": m["lesson"], "status": m["status"],
@@ -559,6 +559,8 @@ def update_issue(iid: int, fields: dict, by: str | None) -> dict | None:
         if "status" in allowed and allowed["status"] != old["status"]:
             allowed["status_at"] = now
             allowed["status_by"] = by
+        if any(k in allowed and allowed[k] != old[k] for k in ("title", "description")):
+            allowed["gist"] = None                       # the summary followed the old text: the next run rewrites it
         if "owner" in allowed or "bucket" in allowed:
             allowed["fix_lane"] = TX.fix_lane(allowed.get("bucket", old["bucket"]), allowed.get("owner", old["owner"]))
         allowed["updated_at"] = now
@@ -745,7 +747,7 @@ def write_rag_pack(min_confidence: float = 0.7, per_issue: int = 3) -> dict:
 # 5. Automation hook (called by the daily scheduler after it judges yesterday)
 # ---------------------------------------------------------------------------------------------------------------
 
-def after_daily_run(day: date) -> None:
+def after_daily_run(day: date) -> dict:
     assign_pending()
     generate_brief("day", day, "schedule")
     generate_brief("last7", day, "schedule")
@@ -754,3 +756,8 @@ def after_daily_run(day: date) -> None:
     if (day + timedelta(days=1)).day == 1:               # last day of the month -> monthly brief
         generate_brief("month", day, "schedule")
     write_rag_pack()
+    from .gists import write_gists                       # a failed summary pass never fails the day's run
+    try:
+        return {"gists": write_gists()}
+    except Exception as e:  # noqa: BLE001
+        return {"gists": 0, "gists_error": f"{type(e).__name__}: {e}"}

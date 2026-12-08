@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useRef, useState } from "react";
+import { Fragment, ReactNode, useEffect, useRef, useState } from "react";
 import {
   Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
@@ -284,28 +284,50 @@ export function Bars({ data, x, series, height = 240, stacked, fmt, xFmt, yFmt, 
   );
 }
 
-export function Table({ cols, rows, onRow, empty, cards }: {
+export function Table({ cols, rows, onRow, empty, cards, expand }: {
   cols: { key: string; label: string; num?: boolean; info?: string; render?: (r: any) => ReactNode }[];
   rows: any[]; onRow?: (r: any) => void; empty?: string;
   /** At 800px and narrower, show each row as a stacked card (labels from the column headings). */
   cards?: boolean;
+  /** Accordion: a ▸ on each row (or a click on the row outside its links and controls) opens this full-width panel below it. */
+  expand?: (r: any) => ReactNode;
 }) {
+  const [open, setOpen] = useState<Set<unknown>>(new Set());
   if (!rows?.length) return <Empty text={empty} />;
+  const keyOf = (r: any, i: number) => r.id ?? r.session_id ?? i;
+  const flip = (k: unknown) => setOpen((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   return (
     <div className={`table-wrap${cards ? " cards-mobile" : ""}`}>
       <div className="table-scroll">
       <table>
         <thead>
-          <tr>{cols.map((c) => <th key={c.key} className={c.num ? "num" : ""}>{c.label}{c.info && <Info k={c.info} />}</th>)}</tr>
+          <tr>{expand && <th className="exp" aria-label="Details" />}{cols.map((c) => <th key={c.key} className={c.num ? "num" : ""}>{c.label}{c.info && <Info k={c.info} />}</th>)}</tr>
         </thead>
         <tbody>
-          {rows.map((r, i) => (
-            <tr key={r.id ?? r.session_id ?? i} className={onRow ? "click" : ""} onClick={() => onRow?.(r)}>
-              {cols.map((c) => (
-                <td key={c.key} className={c.num ? "num" : ""} data-label={c.label}>{c.render ? c.render(r) : r[c.key] ?? "—"}</td>
-              ))}
-            </tr>
-          ))}
+          {rows.map((r, i) => {
+            const k = keyOf(r, i);
+            const isOpen = !!expand && open.has(k);
+            return (
+              <Fragment key={k}>
+                <tr className={[onRow || expand ? "click" : "", isOpen ? "is-open" : ""].join(" ").trim()}
+                    onClick={(e) => {
+                      if (onRow) onRow(r);
+                      else if (expand && !(e.target as HTMLElement).closest("a, button, input, select, label")) flip(k);
+                    }}>
+                  {expand && (
+                    <td className="exp">
+                      <button className="exp-btn" aria-expanded={isOpen} aria-label={isOpen ? "Hide details" : "Show details"}
+                              onClick={(e) => { e.stopPropagation(); flip(k); }}>{isOpen ? "▾" : "▸"}</button>
+                    </td>
+                  )}
+                  {cols.map((c) => (
+                    <td key={c.key} className={c.num ? "num" : ""} data-label={c.label}>{c.render ? c.render(r) : r[c.key] ?? "—"}</td>
+                  ))}
+                </tr>
+                {isOpen && <tr className="expand-row"><td colSpan={cols.length + 1}>{expand!(r)}</td></tr>}
+              </Fragment>
+            );
+          })}
         </tbody>
       </table>
       </div>
