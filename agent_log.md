@@ -135,3 +135,8 @@ Append-only. Newest at the bottom. See `CLAUDE.md`.
 **Notes:** Branch live-sections. 167 tests green, frontend build green. Readers run read-only against production (today, 30d, a confirmed flight, a confirmed hotel, a failed flight): no section errors. /simplify skill not run (no subagents in this task): manual simplification pass instead.
 
 **Files:** `backend/bookr_analyst/api.py`, `backend/bookr_analyst/bookings_api.py`, `backend/bookr_analyst/live_page.py`, `backend/bookr_analyst/masking.py`, `backend/bookr_analyst/readers/__init__.py`, `backend/bookr_analyst/readers/booking_detail.py`, `backend/bookr_analyst/readers/bookings.py`, `backend/scripts/check_live.py`, `backend/tests/test_bookings_api.py`
+## 2026-12-08 12:14 IST · `worktree-agent-a2475c37c992528d9`
+
+**Summary:** Task 7: laptop catch-up job (run_friction.py, install_friction_job.py, friction_schedule.json)
+
+**Files:** _none in the working tree — already committed?_
