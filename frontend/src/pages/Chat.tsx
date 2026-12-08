@@ -17,14 +17,14 @@ function Message({ m }: { m: any }) {
     <div className={`msg${String(m.role).toUpperCase() === "USER" ? " user" : ""}`}>
       <div className="who">{role} · {fmtIST(m.at)}</div>
       {m.text ? <div className="body">{m.text}</div> : null}
-      {m.card_type && (
+      {(m.card_type || m.card != null || sum) && (
         <div style={{ marginTop: 4 }}>
-          <span className="chip">{m.card_type}</span>{" "}
+          <span className="chip">{m.card_type ?? "card"}</span>{" "}
           {m.card != null ? (
             <button type="button" className="link-btn small" onClick={() => setShow(!show)}>{show ? "hide card" : "show card"}</button>
           ) : sum ? (
             <span className="muted small">
-              {String(sum.type ?? m.card_type).replace(/_/g, " ")}: {sum.items == null ? "too large to show" : `${fmtNum(sum.items)} options`}
+              {String(sum.type ?? m.card_type ?? "card").replace(/_/g, " ")}: {sum.items == null ? "too large to show" : `${fmtNum(sum.items)} options`}
             </span>
           ) : null}
           {show && m.card != null && <pre>{JSON.stringify(m.card, null, 1)}</pre>}

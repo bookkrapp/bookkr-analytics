@@ -81,7 +81,7 @@ function SyncStatus() {
   }, [busy]);
   const synced = meta?.sync?.synced_at;
   // synced_at is UTC; shift to IST for display
-  const local = synced ? new Date(new Date(synced + "Z").getTime()).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : null;
+  const local = synced ? new Date(new Date(synced + "Z").getTime()).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : null;
   return (
     <span className="muted small" style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
       {meta?.last_sync_error ? <span className="down">Sync failed: {meta.last_sync_error}</span> : null}

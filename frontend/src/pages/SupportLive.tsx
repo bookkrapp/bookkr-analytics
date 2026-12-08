@@ -3,8 +3,7 @@
 import { useApi } from "../api";
 import { Card, ErrorBox, KpiC, Loading, Table, TimeLines } from "../components";
 import { useFilters } from "../filters";
-import { fmtIST } from "../format";
-import { fmtNum } from "../format";
+import { fmtIST, fmtNum } from "../format";
 import { PageHeader } from "../nav";
 import { age } from "./NeedsAction";
 
@@ -71,7 +70,7 @@ export default function SupportLive() {
       <Card title="Tickets raised in this period"
             right={tickets && <span className="muted small">{tickets.length >= data.tickets_limit ? `Newest ${data.tickets_limit}` : `${tickets.length}`}</span>}>
         {tickets ? (
-          <Table rows={tickets.map((t: any) => ({ ...t, id: t.number }))} empty="No tickets in this period."
+          <Table cards rows={tickets.map((t: any) => ({ ...t, id: t.number }))} empty="No tickets in this period."
                  cols={[
                    { key: "number", label: "Ticket", render: (t) => `#${t.number}` },
                    { key: "priority", label: "Priority" },

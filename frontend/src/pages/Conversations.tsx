@@ -42,7 +42,7 @@ export default function Conversations() {
     const last = Math.min(offset + data.rows.length, data.total);
     return (
       <>
-        <Table rows={data.rows} empty="No chats match these filters."
+        <Table cards rows={data.rows} empty="No chats match these filters."
                onRow={(r) => nav(`/chats/${r.id}`)}
                cols={[
                  { key: "created_at", label: "Started", render: (r) => fmtIST(r.created_at) },

@@ -1,6 +1,6 @@
 // Bookings: numbers, one chart and the list of bookings, read live (GET /api/bookings, /api/bookings/list).
 // Filters live in the URL (?product=&status=&user=&b=product:id) so Home tiles, the user link and chats can link here.
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useApi } from "../api";
 import { Card, ErrorBox, Loading, Table, TimeLines } from "../components";
@@ -26,10 +26,10 @@ export default function Bookings() {
   const [sp, setSp] = useSearchParams();
   const open = sp.get("b");
   const [oProduct, oId] = open ? [open.slice(0, open.indexOf(":")), open.slice(open.indexOf(":") + 1)] : [null, null];
-  const setParam = (changes: Record<string, string | null>) => {
+  const setParam = (changes: Record<string, string | null>, replace = false) => {
     const n = new URLSearchParams(sp);
     Object.entries(changes).forEach(([k, v]) => (v === null ? n.delete(k) : n.set(k, v)));
-    setSp(n, { replace: false });
+    setSp(n, { replace });
   };
   const openDetail = (product: string, id: string) => setParam({ b: `${product}:${id}` });
   return (
@@ -39,7 +39,7 @@ export default function Bookings() {
         : sub.key === "demand" ? <DemandTab />
         : <BookingsTab key={key ?? "bookings"} sp={sp} setParam={setParam} openDetail={openDetail} />}
       {open && oProduct && oId && (
-        <BookingDetail product={oProduct} id={oId} onOpen={openDetail} onClose={() => setParam({ b: null })} />
+        <BookingDetail product={oProduct} id={oId} onOpen={openDetail} onClose={() => setParam({ b: null }, true)} />
       )}
     </>
   );
@@ -64,9 +64,12 @@ function BookingsTab({ sp, setParam, openDetail }: {
   const product = PRODUCT.some(([k]) => k === sp.get("product")) ? sp.get("product")! : "all";
   const status = STATUS.some(([k]) => k === sp.get("status")) ? sp.get("status")! : "confirmed";
   const user = sp.get("user");
-  const [offset, setOffset] = useState(0);
+  // The page offset is tied to the filters it was chosen under, so a filter or range change is back on page 1 in the same render.
+  const fk = JSON.stringify([product, status, user, rangeParams()]);
+  const [page, setPage] = useState({ fk, offset: 0 });
+  const offset = page.fk === fk ? page.offset : 0;
+  const setOffset = (o: number) => setPage({ fk, offset: o });
   const [metric, setMetric] = useState<"count" | "gbv">("count");
-  useEffect(() => setOffset(0), [product, status, user, rangeParams().range, rangeParams().from, rangeParams().to]);
 
   const { data, error, loading } = useApi("/api/bookings");
   const list = useApi("/api/bookings/list", { product, status, offset, ...(user ? { user } : {}) });
@@ -132,10 +135,10 @@ function BookingsTab({ sp, setParam, openDetail }: {
             </div>
           )}
         </div>
-        {list.error && !L ? <ErrorBox error={list.error} /> : !L ? <Loading /> : L.rows == null ? (
+        {!list.fresh ? (list.error ? <ErrorBox error={list.error} /> : <Loading />) : !L ? <Loading /> : L.rows == null ? (
           <ErrorBox error={Object.values(L.errors ?? {})[0] as string ?? "the list couldn't be read"} />
         ) : (
-          <div style={{ opacity: list.loading ? 0.5 : 1 }}>
+          <div>
             <Table cards rows={rows} empty="No bookings match these filters in this range." onRow={(r) => openDetail(r.product, r.id)} cols={[
               { key: "created_at", label: "Created", render: (r) => fmtIST(r.created_at) },
               { key: "product", label: "Product", render: (r) => (r.product === "hotels" ? "Hotel" : "Flight") },

@@ -1,6 +1,6 @@
 // One booking, opened from the list, a chat or a payment row: a drawer on desktop, full screen on a phone.
 // Reads GET /api/bookings/{flights|hotels}/{id}; a part that couldn't be read arrives as null and shows "—".
-import { Fragment, ReactNode, useEffect, useState } from "react";
+import { Fragment, ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { getJSON } from "../api";
 import { ErrorBox, Loading, Table } from "../components";
@@ -12,10 +12,10 @@ const yn = (v: boolean | null | undefined) => (v == null ? "—" : v ? "yes" : "
 /** Airport-local time as written by the airline ("2026-12-22T21:25"), shown without a time zone. */
 const local = (s?: string | null) => {
   if (!s) return "—";
-  const d = new Date(s.length <= 10 ? s + "T00:00:00" : s);
-  if (isNaN(d.getTime())) return s;
-  const date = d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
-  return s.length <= 10 ? date : `${date} ${d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })}`;
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(s);
+  const mon = m && ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m[2] - 1];
+  if (!m || !mon) return s;
+  return `${m[3]} ${mon}${m[4] ? ` ${m[4]}:${m[5]}` : ""}`;
 };
 const label = (s?: string | null) => (s ? s.replace(/_/g, " ").toLowerCase() : "—");
 
@@ -40,6 +40,12 @@ export function BookingDetail({ product, id, onClose, onOpen }: {
       .then((x) => alive && setD(x)).catch((e) => alive && setErr(e.message));
     return () => { alive = false; };
   }, [product, id]);
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    box.current?.focus();
+    return () => { if (opener?.isConnected) opener.focus(); };
+  }, []);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", esc);
@@ -48,18 +54,18 @@ export function BookingDetail({ product, id, onClose, onOpen }: {
 
   return (
     <div className="drawer-back" onClick={onClose}>
-      <aside className="drawer full" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Booking detail">
+      <aside ref={box} tabIndex={-1} aria-modal="true" className="drawer full" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Booking detail">
         <div className="drawer-head">
           <h2>{product === "hotels" ? "Hotel booking" : "Flight booking"}</h2>
           <button className="btn" onClick={onClose}>Close</button>
         </div>
-        {err ? <ErrorBox error={err} /> : !d ? <Loading /> : <Body d={d} product={product} onOpen={onOpen} onClose={onClose} />}
+        {err ? <ErrorBox error={err} /> : !d ? <Loading /> : <Body d={d} product={product} onOpen={onOpen} />}
       </aside>
     </div>
   );
 }
 
-function Body({ d, product, onOpen, onClose }: { d: any; product: string; onOpen: (p: string, id: string) => void; onClose: () => void }) {
+function Body({ d, product, onOpen }: { d: any; product: string; onOpen: (p: string, id: string) => void }) {
   const b = d.booking, pay = d.payment ?? {}, u = d.user;
   const errors: Record<string, string> = d.errors ?? {};
   const failed = Object.keys(errors);
@@ -152,7 +158,7 @@ function Body({ d, product, onOpen, onClose }: { d: any; product: string; onOpen
               ["Chats", u.chats == null ? null : fmtNum(u.chats)],
             ]} />
             {u.id && <div style={{ marginTop: 6 }}>
-              <Link to={`/bookings/bookings?user=${encodeURIComponent(u.id)}&status=all`} onClick={onClose}>All their bookings</Link>
+              <Link to={`/bookings/bookings?user=${encodeURIComponent(u.id)}&status=all`}>All their bookings</Link>
             </div>}
           </>
         ) : <div className="muted">—</div>}

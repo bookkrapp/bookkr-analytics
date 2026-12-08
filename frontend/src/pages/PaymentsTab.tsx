@@ -1,5 +1,5 @@
 // Bookings › Payments: Razorpay attempts, success rate, reasons and refunds (GET /api/bookings/payments and /payments/list).
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useApi } from "../api";
 import { Card, ErrorBox, KpiC, Loading, Table, TimeLines } from "../components";
 import { useFilters } from "../filters";
@@ -14,8 +14,10 @@ export default function PaymentsTab({ openDetail }: { openDetail: (product: stri
   const { rangeParams } = useFilters();
   const [method, setMethod] = useState("all");
   const [status, setStatus] = useState("all");
-  const [offset, setOffset] = useState(0);
-  useEffect(() => setOffset(0), [method, status, rangeParams().range, rangeParams().from, rangeParams().to]);
+  const fk = JSON.stringify([method, status, rangeParams()]);
+  const [page, setPage] = useState({ fk, offset: 0 });
+  const offset = page.fk === fk ? page.offset : 0;
+  const setOffset = (o: number) => setPage({ fk, offset: o });
   const { data, error, loading } = useApi("/api/bookings/payments");
   const list = useApi("/api/bookings/payments/list", {
     offset, ...(method !== "all" ? { method } : {}), ...(status !== "all" ? { status } : {}) });
@@ -90,10 +92,10 @@ export default function PaymentsTab({ openDetail }: { openDetail: (product: stri
           <Chips value={method} options={METHODS} onChange={setMethod} />
           <Chips value={status} options={STATUSES} onChange={setStatus} />
         </div>
-        {list.error && !L ? <ErrorBox error={list.error} /> : !L ? <Loading /> : L.rows == null ? (
+        {!list.fresh ? (list.error ? <ErrorBox error={list.error} /> : <Loading />) : !L ? <Loading /> : L.rows == null ? (
           <ErrorBox error={Object.values(L.errors ?? {})[0] as string ?? "the list couldn't be read"} />
         ) : (
-          <div style={{ opacity: list.loading ? 0.5 : 1 }}>
+          <div>
             <Table cards rows={L.rows.map((r: any, i: number) => ({ ...r, id: i }))} empty="No attempts match these filters."
               onRow={(r) => r.product && r.booking_id && openDetail(r.product, r.booking_id)} cols={[
                 { key: "at", label: "Time", render: (r) => fmtIST(r.at) },

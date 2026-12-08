@@ -40,6 +40,7 @@ export function useApi<T = any>(path: string, extra: Record<string, any> = {}, o
   const key = path + JSON.stringify(params) + "#" + refreshKey;
   const [data, setData] = useState<T | null>(() => (cache.get(key)?.data as T) ?? null);
   const [error, setError] = useState<string | null>(null);
+  const [dataKey, setDataKey] = useState<string | null>(() => (cache.has(key) ? key : null));
   const [loading, setLoading] = useState(() => !cache.has(key));
   const paramsRef = useRef(params);
   paramsRef.current = params;
@@ -51,14 +52,14 @@ export function useApi<T = any>(path: string, extra: Record<string, any> = {}, o
       getJSON<T>(path, paramsRef.current)
         .then((d) => {
           cache.set(key, { data: d, at: Date.now() });
-          if (alive) { setData(d); setError(null); }
+          if (alive) { setData(d); setDataKey(key); setError(null); }
         })
         .catch((e) => alive && setError(e.message))
         .finally(() => alive && setLoading(false));
     };
     const hit = cache.get(key);
     if (hit) {
-      setData(hit.data as T); setError(null); setLoading(false);
+      setData(hit.data as T); setDataKey(key); setError(null); setLoading(false);
       if (Date.now() - hit.at > CACHE_MS) run(true);
     } else run(false);
     const timer = pollMs ? setInterval(() => { if (document.visibilityState === "visible") run(true); }, pollMs) : undefined;
@@ -68,5 +69,6 @@ export function useApi<T = any>(path: string, extra: Record<string, any> = {}, o
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, pollMs]);
-  return { data, error, loading };
+  /** fresh: the data on screen was fetched with the current params (false while a changed request is loading or failed). */
+  return { data, error, loading, fresh: dataKey === key };
 }
