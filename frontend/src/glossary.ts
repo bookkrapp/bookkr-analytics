@@ -19,7 +19,7 @@ export const G: Record<string, string> = {
   fl_per_100: "Confirmed bookings made in the range for every 100 searches run in it, flights and hotels apart. Confirmed = flight BOOKED or TICKETED, hotel CONFIRMED.",
   fl_stages: "Each chat counts at every stage up to the furthest it reached, so the bars never rise. The % is the share of the stage before that got this far. Click a stage for the chats that stopped there.",
   fl_results: "A flight or hotel results card or panel was shown. Cards of 8 KB or more are counted as results without being opened (in checks on production, almost all of them were).",
-  fl_booked: "A confirmed flight (BOOKED or TICKETED) or hotel (CONFIRMED) was made from the chat. Booking attempted = any flight or hotel booking was started.",
+  fl_booked: "A confirmed flight (BOOKED or TICKETED) or hotel (CONFIRMED) was made from the chat. Booking attempted = any flight or hotel booking was started. Counts chats started in the range that have a confirmed booking, so it differs from Bookings, which counts bookings made in the range.",
   fl_no_search: "The user typed something, but no flight or hotel search ran: the chat stopped at intent captured or earlier.",
   fl_journeys: "What each chat was for, with how many of those chats booked. Click a journey to filter the stages and speed & effort to it.",
   fl_planning: "Planned = the chat's journey is Trip planning (Bookkr was asked to plan a trip). Searched directly = one-way, round-trip, flight + hotel or hotel-only journeys; chats whose goal isn't clear yet are on neither side. Plan counts can be slightly low: a trip-plan panel stored at 8 KB or more isn't opened (in a 30-day check, every such chat was counted as planning anyway).",

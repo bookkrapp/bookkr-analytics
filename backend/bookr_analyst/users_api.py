@@ -42,13 +42,13 @@ def signups(range: str | None = None, frm: str | None = Query(None, alias="from"
         errors: dict[str, str] = {}
         ids = live.excluded_ids(errors)
         window = lambda f: (lambda con: f(con, r.start, r.end, ids))  # noqa: E731
-        # three connections at the same time (the pool's size), the reads on each in turn
+        # two connections at the same time, the reads on each in turn
         out, read_errors = live_page.read_parallel(
             {"numbers": window(read_signup_numbers), "last_30_min": lambda con: read_last_30_min(con, now, ids),
-             "latest": lambda con: read_latest_signups(con, now, ids)},
+             "latest": lambda con: read_latest_signups(con, now, ids), "visitors": window(read_visitors),
+             "landing": window(read_landing)},
             {"numbers_prev": lambda con: read_signup_numbers(con, r.prev_start, r.prev_end, ids),
-             "visitors": window(read_visitors), "referrers": window(read_referrers)},
-            {"breakdown": window(read_signup_breakdown), "landing": window(read_landing)})
+             "breakdown": window(read_signup_breakdown), "referrers": window(read_referrers)})
         errors.update(read_errors)
         if "numbers_prev" in errors:  # the numbers keep their values, without a change
             errors.setdefault("numbers", errors.pop("numbers_prev"))

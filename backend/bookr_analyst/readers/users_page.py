@@ -383,10 +383,10 @@ _BUCKETS = [("1st chat", 1, 1), ("2nd chat", 2, 2), ("3rd–5th chat", 3, 5), ("
 
 
 def read_behaviour(con, start, end, excluded) -> dict:
-    """`{by_chat_number: [{label, chats, searched_pct, booked_pct}], top_users: [{id, id_short, chats, bookings}]}`.
+    """`{by_chat_number: [{label, chats, searched_pct, booked_pct}], top_users: [{id, id_short, chats, bookings: {flights, hotels}}]}`.
     Chats started in the window (excluded accounts left out, guests too), numbered by the person's chat order of all
     time. Searched: the chat ran a flight or hotel search; booked: a confirmed flight or hotel came from it. Top
-    users: most chats in the window, with their confirmed bookings in it."""
+    users: most chats in the window, with their confirmed flights and hotels in it (never summed)."""
     p = _p(start, end, excluded)
     flights, hotels = PRODUCTS["flights"], PRODUCTS["hotels"]
     rows = _rows(
@@ -417,17 +417,18 @@ def read_behaviour(con, start, end, excluded) -> dict:
     top = _rows(
         con,
         f"""SELECT t.user_id AS id, left(t.user_id, 8) AS id_short, t.chats,
-            ((SELECT count(*) FROM {flights['table']} b WHERE b."userId" = t.user_id AND {flights['confirmed']}
-                 AND {live.in_window('b."createdAt"')})
-             + (SELECT count(*) FROM {hotels['table']} b WHERE b."userId" = t.user_id AND {hotels['confirmed']}
-                 AND {live.in_window('b."createdAt"')}))::int AS bookings
+            (SELECT count(*) FROM {flights['table']} b WHERE b."userId" = t.user_id AND {flights['confirmed']}
+                 AND {live.in_window('b."createdAt"')})::int AS flights,
+            (SELECT count(*) FROM {hotels['table']} b WHERE b."userId" = t.user_id AND {hotels['confirmed']}
+                 AND {live.in_window('b."createdAt"')})::int AS hotels
        FROM (SELECT c."userId" AS user_id, count(*)::int AS chats FROM "ChatSession" c
               WHERE {live.in_window('c."createdAt"')} AND {live.not_excluded('c."userId"')}
                 AND NOT ({_is_guest('c."userId"')})
               GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT {TOP_USERS}) t
       ORDER BY t.chats DESC, t.user_id""", p)
     return {"by_chat_number": buckets,
-            "top_users": [{"id": r["id"], "id_short": r["id_short"], "chats": r["chats"], "bookings": r["bookings"]} for r in top]}
+            "top_users": [{"id": r["id"], "id_short": r["id_short"], "chats": r["chats"],
+                           "bookings": {"flights": r["flights"], "hotels": r["hotels"]}} for r in top]}
 
 
 # ---- Wallet and referrals ----

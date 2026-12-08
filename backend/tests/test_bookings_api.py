@@ -498,10 +498,14 @@ def test_list_hotel_holds_and_refunds_have_a_group():
 
 def test_list_for_one_user_matches_that_user_only():
     con = FakeCon()
+    bookings.read_booking_list(con, START, END, EX, "all", "all", 0)
+    assert "$start" in con.sent[0][0]  # without a user it is the range
+    con = FakeCon()
     bookings.read_booking_list(con, START, END, EX, "all", "all", 0, "user-123")
     sql, params = con.sent[0]
     assert sql.count('"userId" = $user') == 2 and params["user"] == "user-123"
-    assert "$start" in sql and "$end" in sql  # still the range
+    assert "$start" not in sql and "$end" not in sql and "start" not in params  # all of them, not just the range
+    assert "LIMIT 50" in sql  # still paged
     assert "$excluded" not in sql and "excluded" not in params  # asked for by name, so shown whoever it is
 
 
@@ -720,3 +724,22 @@ def test_masking_is_linear_on_long_runs_without_an_at_sign():
     mask_text("a" * 100_000)
     mask_text("a." * 50_000)
     assert time.perf_counter() - t < 1.0
+
+
+# ---- connections: two per endpoint ----
+
+@pytest.mark.parametrize("url", ["/api/bookings/payments?range=7d", "/api/bookings/demand?range=7d"])
+def test_payments_and_demand_use_two_connections(penv, url):
+    seen = []
+    penv.client.get(url)
+    for name, cons in penv.cons.items():
+        seen.extend(cons)
+    assert len({id(c) for c in seen}) == 2
+
+
+def test_detail_reads_on_two_connections(env, monkeypatch):
+    groups = []
+    real = live_page.read_parallel
+    monkeypatch.setattr(live_page, "read_parallel", lambda *g: (groups.append(len(g)), real(*g))[1])
+    env.client.get("/api/bookings/flights/fb1")
+    assert groups == [2]

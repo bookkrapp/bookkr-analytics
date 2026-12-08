@@ -189,7 +189,7 @@ _LIST_COLUMNS = {
 def _list_branch(name: str, status: str, one_user: bool) -> str:
     p, c = PRODUCTS[name], _LIST_COLUMNS[name]
     picked = "TRUE" if status == "all" else LIST_GROUPS[name][status]
-    whose = '"userId" = $user' if one_user else live.not_excluded('"userId"')
+    whose = '"userId" = $user' if one_user else f"{live.in_window()} AND " + live.not_excluded('"userId"')
     return f"""SELECT '{name}' AS product, id, "createdAt" AS created, {utc_iso('"createdAt"')} AS created_at,
               {c['origin']} AS origin, {c['destination']} AS destination, {c['hotel_name']} AS hotel_name,
               {c['airline']} AS airline, {c['legs']} AS legs, {c['travellers']} AS travellers,
@@ -197,7 +197,7 @@ def _list_branch(name: str, status: str, one_user: bool) -> str:
               status::text AS status, "failureReason" AS failure_reason, left("userId", 8) AS user_short,
               left("userId", 6) = 'guest_' AS guest, "chatSessionId" AS chat_session_id
          FROM {p['table']}
-        WHERE {live.in_window()} AND {whose} AND ({picked})"""
+        WHERE {whose} AND ({picked})"""
 
 
 def _route(origin, destination) -> str | None:
@@ -209,14 +209,14 @@ def read_booking_list(con, start, end, excluded, product: str, status: str, offs
     """One page (50, newest first) of the window's bookings: `{rows, total}`. `product` is all, flights or hotels;
     `status` a LIST_GROUPS group (confirmed, pending, failed, cancelled, abandoned) or all. `user` keeps one account's
     bookings (exact id), whoever it is: asked for by name, like a booking opened by id, so the excluded accounts don't
-    apply. Amounts are INR only (None otherwise); a failure reason is masked and cut to 200 characters. The total
+    apply, and all of them, whenever they were made (the booking detail's counts are lifetime too), still 50 a page. Amounts are INR only (None otherwise); a failure reason is masked and cut to 200 characters. The total
     comes back even past the last page."""
     if product not in LIST_PRODUCTS or status not in STATUSES:
         raise ValueError(f"unknown product or status: {product!r}, {status!r}")
     names = ("flights", "hotels") if product == "all" else (product,)
     union = "\n        UNION ALL\n        ".join(_list_branch(n, status, user is not None) for n in names)
-    params = {"start": start, "end": end, "offset": offset, **({"user": user} if user is not None else
-                                                                {"excluded": excluded})}
+    params = {"offset": offset, **({"user": user} if user is not None else
+                                   {"start": start, "end": end, "excluded": excluded})}
     rows = db.rows(
         con,
         f"""WITH b AS (

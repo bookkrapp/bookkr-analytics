@@ -1,6 +1,7 @@
 // Groups, live (spec 5.9): chats with two or more people. Numbers (compared), conversion, the groups formed in the
 // range (click one for its members, invites and bookings, and Open chat). People show as role, status and the first
 // 8 characters of their id: never a name or email.
+import { useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useApi } from "../api";
 import { Card, ErrorBox, KpiC, Loading, Table } from "../components";
@@ -87,15 +88,23 @@ export default function Groups() {
   const { rangeParams } = useFilters();
   const [sp, setSp] = useSearchParams();
   const stage = STAGES.some(([k]) => k === sp.get("stage")) ? sp.get("stage")! : "";
-  const offset = Math.max(0, Number(sp.get("offset")) || 0);
-  const open = sp.get("g");
+    const open = sp.get("g");
   const set = (k: string, v: string | null) => {
     const n = new URLSearchParams(sp);
     v ? n.set(k, v) : n.delete(k);
     if (k === "stage") n.delete("offset"); // a new filter starts on the first page
     setSp(n);
   };
-  const { data, error, loading } = useApi("/api/groups", { ...(stage ? { stage } : {}), offset }, { pollMs: 60000 });
+  // a new range starts on the first page (not on mount: a link may carry an offset)
+  const rangeKey = JSON.stringify(rangeParams());
+  const lastRange = useRef(rangeKey);
+  const offset = lastRange.current !== rangeKey ? 0 : Math.max(0, Number(sp.get("offset")) || 0);
+  useEffect(() => {
+    if (lastRange.current === rangeKey) return;
+    lastRange.current = rangeKey;
+    if (sp.get("offset")) { const n = new URLSearchParams(sp); n.delete("offset"); setSp(n, { replace: true }); }
+  }, [rangeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { data, error, loading } = useApi("/api/groups", { ...(stage ? { stage } : {}), offset });
   const head = <PageHeader path="/groups-live" />;
 
   if (error && !data) return <>{head}<ErrorBox error={error} /></>;

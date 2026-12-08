@@ -153,12 +153,12 @@ function Body({ d, product, onOpen }: { d: any; product: string; onOpen: (p: str
             <KV rows={[
               ["Email", u.masked_email], ["Account", u.guest ? "guest" : "account"],
               ["Signed up", fmtIST(u.signed_up_at)], ["Method", u.method], ["Source", u.source],
-              ["Flights booked", u.bookings?.flights == null ? null : fmtNum(u.bookings.flights)],
-              ["Hotels booked", u.bookings?.hotels == null ? null : fmtNum(u.bookings.hotels)],
+              ["Confirmed flights", u.bookings?.flights == null ? null : fmtNum(u.bookings.flights)],
+              ["Confirmed hotels", u.bookings?.hotels == null ? null : fmtNum(u.bookings.hotels)],
               ["Chats", u.chats == null ? null : fmtNum(u.chats)],
             ]} />
             {u.id && <div style={{ marginTop: 6 }}>
-              <Link to={`/bookings/bookings?user=${encodeURIComponent(u.id)}&status=all`}>All their bookings</Link>
+              <Link to={`/bookings/bookings?user=${encodeURIComponent(u.id)}&status=confirmed`}>All their confirmed bookings</Link>
             </div>}
           </>
         ) : <div className="muted">—</div>}

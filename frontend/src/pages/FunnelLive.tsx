@@ -13,6 +13,8 @@ import { JOURNEY_LABEL } from "../journeys";
 import { PageHeader } from "../nav";
 import { isFor } from "./Home";
 
+// "Booked" here counts chats STARTED in the range that have a confirmed booking (whenever it was made), so it differs
+// from the Bookings page, which counts bookings created in the range.
 const STAGE_INFO: Record<number, string> = { 2: "stage_engaged", 3: "stage_intent", 5: "fl_results", 6: "fl_booked", 7: "fl_booked" };
 const STEP_LABEL: Record<string, string> = {
   fare: "Fare chosen", travellers: "Traveller details", review: "Review", extras: "Extras (baggage, meals)",
@@ -97,12 +99,14 @@ function ListDrawer({ spec, onClose }: { spec: ListSpec; onClose: () => void }) 
 }
 
 /** A card that loads its section the first time it is opened, and keeps it. */
-function Fold({ title, info, children }: { title: string; info?: string; children: ReactNode }) {
+/** An open fold starts its request only once the page's main answer for the current range has arrived (`ready`), so a
+ *  range change doesn't start the main reads and every open fold's reads at the same moment. */
+function Fold({ title, info, ready, children }: { title: string; info?: string; ready: boolean; children: ReactNode }) {
   const [opened, setOpened] = useState(false);
   return (
     <details className="card fold" onToggle={(e) => e.currentTarget.open && setOpened(true)}>
       <summary><h2>{title}{info && <Info k={info} />}</h2></summary>
-      {opened && children}
+      {opened && (ready ? children : <Loading />)}
     </details>
   );
 }
@@ -290,7 +294,7 @@ export default function FunnelLive() {
           )) : <Broken error={errors.stages} />}
         </Card>
 
-        <Fold title="Journeys compared" info="fl_journeys">
+        <Fold title="Journeys compared" info="fl_journeys" ready={!!current}>
           {!fresh ? wait : fresh.journeys ? (
             <Table cards rows={fresh.journeys} onRow={(r) => setJourney(r.journey)} cols={[
               { key: "journey", label: "Journey", render: (r) => JOURNEY_LABEL[r.journey] ?? r.journey },
@@ -300,9 +304,9 @@ export default function FunnelLive() {
             ]} />
           ) : <Broken error={errors.journeys} />}
         </Fold>
-        <Fold title="Speed & effort"><Effort journey={journey} /></Fold>
-        <Fold title="Trip planning vs direct search" info="fl_planning"><Planning /></Fold>
-        <Fold title="Checkout steps"><Checkout open={setDrill} /></Fold>
+        <Fold title="Speed & effort" ready={!!current}><Effort journey={journey} /></Fold>
+        <Fold title="Trip planning vs direct search" info="fl_planning" ready={!!current}><Planning /></Fold>
+        <Fold title="Checkout steps" ready={!!current}><Checkout open={setDrill} /></Fold>
 
         {fresh && <div className="muted small">{fmtNum(fresh.excluded_accounts)} team and test accounts left out</div>}
       </div>

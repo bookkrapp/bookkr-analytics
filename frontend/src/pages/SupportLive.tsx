@@ -17,7 +17,7 @@ const hours = (h?: number | null) => (h == null ? "—" : h < 48 ? `${h} h` : `$
 
 export default function SupportLive() {
   const { rangeParams } = useFilters();
-  const { data, error, loading } = useApi("/api/support", {}, { pollMs: 60000 });
+  const { data, error, loading } = useApi("/api/support", {});
   const head = <PageHeader path="/support" />;
 
   if (error && !data) return <>{head}<ErrorBox error={error} /></>;

@@ -125,12 +125,12 @@ def test_signups_failed_section_blanks_only_itself(env):
     assert body["numbers"] is not None and body["latest"] is not None and body["visitors"] is not None
 
 
-def test_signups_reads_on_three_connections_at_most(env, monkeypatch):
+def test_signups_reads_on_two_connections(env, monkeypatch):
     groups = []
     real = live_page.read_parallel
     monkeypatch.setattr(live_page, "read_parallel", lambda *g: (groups.append(len(g)), real(*g))[1])
     env.client.get("/api/users/signups?range=7d")
-    assert groups == [3]
+    assert groups == [2]
 
 
 def test_signups_previous_window_failure_reported(env):

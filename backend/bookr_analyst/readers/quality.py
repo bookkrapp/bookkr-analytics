@@ -30,9 +30,8 @@ def normalise_path(path: str | None) -> str:
 
 
 PATH = f"""regexp_replace(split_part(coalesce(properties->>'path', ''), '?', 1), {_ID}, '/:id', 'g')"""
-# the errors of people we don't count; an event with no user is kept
-ERROR_USER = f"""("userId" IS NULL OR {live.not_excluded('"userId"')})"""
-ERROR_WHERE = f""""eventName" = 'server_error' AND {live.in_window('"eventAt"')} AND {ERROR_USER}"""
+# server errors count everyone (spec §7.1): a team account's failure is still a failure of the product
+ERROR_WHERE = f""""eventName" = 'server_error' AND {live.in_window('"eventAt"')}"""
 
 
 def read_rating_numbers(con, start, end, excluded) -> dict:
@@ -76,7 +75,7 @@ def read_errors_daily(con, start, end, excluded) -> list[dict]:
      )
      SELECT to_char(days.day, 'YYYY-MM-DD') AS day, coalesce(e.n, 0) AS n
        FROM days LEFT JOIN e ON e.day = days.day ORDER BY days.day""",
-        {"start": start, "end": end, "excluded": excluded},
+        {"start": start, "end": end},
     )
     return [{"day": r["day"], "n": r["n"]} for r in rows]
 
@@ -87,7 +86,7 @@ def read_errors_by_endpoint(con, start, end, excluded) -> list[dict]:
         con,
         f"""SELECT {PATH} AS path, count(*)::int AS n FROM "AnalyticsEvent" WHERE {ERROR_WHERE}
       GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT {RAW_PATHS}""",
-        {"start": start, "end": end, "excluded": excluded},
+        {"start": start, "end": end},
     )
     totals: Counter = Counter()
     for r in rows:
@@ -102,6 +101,6 @@ def read_latest_errors(con, start, end, excluded) -> list[dict]:
         con,
         f"""SELECT {utc_iso('"eventAt"')} AS at, {PATH} AS path, properties->>'status' AS status
        FROM "AnalyticsEvent" WHERE {ERROR_WHERE} ORDER BY "eventAt" DESC LIMIT {LATEST_ERRORS}""",
-        {"start": start, "end": end, "excluded": excluded},
+        {"start": start, "end": end},
     )
     return [{"at": r["at"], "path": normalise_path(r["path"]), "status": r["status"]} for r in rows]

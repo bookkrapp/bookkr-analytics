@@ -30,13 +30,13 @@ function Section({ title, data, why, children, right }: { title: string; data: a
 
 /** Rows of {label, n} as a small table. */
 const CountList = ({ rows, head }: { rows: any[]; head: string }) => (
-  <Table rows={rows} empty="Nothing in this range."
+  <Table cards rows={rows} empty="Nothing in this range."
     cols={[{ key: "label", label: head }, { key: "n", label: "Visits", num: true, render: (r) => fmtNum(r.n) }]} />
 );
 
 function useRangeData(path: string, extra: Record<string, any> = {}) {
   const { rangeParams } = useFilters();
-  const q = useApi(path, extra, { pollMs: 60000 });
+  const q = useApi(path, extra);
   const fresh = q.data && isFor(q.data.range, rangeParams());
   return { ...q, fresh: !!fresh };
 }
@@ -86,31 +86,31 @@ function Signups() {
                   { key: "guests", label: "Guests", color: "var(--series-2)" }]} />
               : <Empty text="Pick a longer range to see a chart." />}
           </Section>
-          <div className="g2">
+          <div className="grid g2">
             <Section title="Sign-ups by source" data={d.by_signup_source} why={e.by_signup_source}>
-              <Table rows={d.by_signup_source ?? []} empty="No sign-ups in this range."
+              <Table cards rows={d.by_signup_source ?? []} empty="No sign-ups in this range."
                 cols={[{ key: "label", label: "Source" }, { key: "n", label: "Accounts", num: true, render: (r) => fmtNum(r.n) }]} />
             </Section>
             <Section title="Visitors by source" data={d.visitors} why={e.visitors}>
-              <Table rows={d.visitors ?? []} empty="No visits in this range."
+              <Table cards rows={d.visitors ?? []} empty="No visits in this range."
                 cols={[{ key: "source", label: "Source" },
                   { key: "visitors", label: "Visitors", num: true, render: (r) => fmtNum(r.visitors) },
                   { key: "visits", label: "Visits", num: true, render: (r) => fmtNum(r.visits) }]} />
             </Section>
           </div>
-          <div className="g2">
+          <div className="grid g2">
             <Section title="Top referrers" data={d.referrers} why={e.referrers}><CountList rows={d.referrers ?? []} head="Referrer" /></Section>
             <Section title="Top landing pages" data={d.landing} why={e.landing}><CountList rows={d.landing ?? []} head="Page" /></Section>
           </div>
           <Section title="Campaigns" data={d.campaigns} why={e.campaigns}>
             <div className="muted small" style={{ marginBottom: 6 }}>New accounts by the campaign of their first attributed visit, and how many have booked since.</div>
-            <Table rows={d.campaigns ?? []} empty="No campaign sign-ups in this range."
+            <Table cards rows={d.campaigns ?? []} empty="No campaign sign-ups in this range."
               cols={[{ key: "campaign", label: "Campaign" },
                 { key: "signups", label: "Sign-ups", num: true, render: (r) => fmtNum(r.signups) },
                 { key: "booked", label: "Booked", num: true, render: (r) => `${fmtNum(r.booked)} (${pct(r.booked, r.signups)})` }]} />
           </Section>
           <Section title="Latest 10 sign-ups" data={d.latest} why={e.latest} right={<span className="now-tag">now</span>}>
-            <Table rows={d.latest ?? []} empty="No recent sign-ups."
+            <Table cards rows={d.latest ?? []} empty="No recent sign-ups."
               cols={[{ key: "at", label: "When", render: (r) => fmtDateTime(r.at) },
                 { key: "masked_email", label: "Email" }, { key: "method", label: "Method" },
                 { key: "source", label: "Source" }, { key: "platform", label: "Platform" }]} />
@@ -232,16 +232,17 @@ function Behaviour() {
   return (
     <>
       <Card title="Behaviour by chat number" right={<span className="muted small">Chats started in this range, accounts only</span>}>
-        <Table rows={b.by_chat_number} empty="No chats in this range."
+        <Table cards rows={b.by_chat_number} empty="No chats in this range."
           cols={[{ key: "label", label: "Chat" }, { key: "chats", label: "Chats", num: true, render: (r) => fmtNum(r.chats) },
             { key: "searched_pct", label: "Searched", num: true, render: (r) => (r.searched_pct == null ? "—" : `${r.searched_pct}%`) },
             { key: "booked_pct", label: "Booked", num: true, render: (r) => (r.booked_pct == null ? "—" : `${r.booked_pct}%`) }]} />
       </Card>
       <Card title="Most active users" right={<span className="muted small">Click a user for their bookings</span>}>
-        <Table rows={b.top_users} empty="No chats in this range."
-          onRow={(r) => nav(`/bookings/bookings?user=${encodeURIComponent(r.id)}&status=all`)}
+        <Table cards rows={b.top_users} empty="No chats in this range."
+          onRow={(r) => nav(`/bookings/bookings?user=${encodeURIComponent(r.id)}&status=confirmed`)}
           cols={[{ key: "id_short", label: "User" }, { key: "chats", label: "Chats", num: true, render: (r) => fmtNum(r.chats) },
-            { key: "bookings", label: "Bookings", num: true, render: (r) => fmtNum(r.bookings) }]} />
+            { key: "bookings", label: "Confirmed bookings", num: true,
+              render: (r) => `${fmtNum(r.bookings.flights)} flights · ${fmtNum(r.bookings.hotels)} hotels` }]} />
       </Card>
     </>
   );
@@ -273,7 +274,7 @@ function Wallet() {
             {d.referrals ? <KpiC label="Referrals availed" n={d.referrals.availed} fmt={fmtNum} sub="the friend's booking went through" /> : broken("Referrals availed", e.referrals)}
           </div>
           <Section title="Credits and debits by kind" data={d.entries_by_kind} why={e.entries_by_kind}>
-            <Table rows={d.entries_by_kind ?? []} empty="No wallet entries in this range."
+            <Table cards rows={d.entries_by_kind ?? []} empty="No wallet entries in this range."
               cols={[{ key: "kind", label: "Kind" },
                 { key: "credits_inr", label: "Credits", num: true, render: (r) => fmtINR(r.credits_inr) },
                 { key: "debits_inr", label: "Spent", num: true, render: (r) => fmtINR(r.debits_inr) }]} />

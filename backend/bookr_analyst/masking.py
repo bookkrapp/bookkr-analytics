@@ -24,7 +24,9 @@ PII_KEYS = {
     "contactPhone", "address", "registeredName", "dob", "dateOfBirth", "passport", "passportNumber",
     "passportNo", "gstInfo", "gstNumber", "deliveryInfo", "firstName", "lastName", "fullName",
     "emails", "contacts", "phoneNumber",
+    "pnr", "passengerName", "travellerName", "travelerName", "guestName", "leadGuest", "contactName",
 }
+# A bare `name` is not here on purpose: it would also drop hotel and airline names from cards.
 
 
 def mask_text(s: str | None, max_len: int | None = None) -> str | None:

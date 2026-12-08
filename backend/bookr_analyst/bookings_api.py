@@ -14,7 +14,6 @@ for a booking.
 """
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
@@ -98,16 +97,12 @@ def payments(range: str | None = None, frm: str | None = Query(None, alias="from
                  "refunds": lambda con: read_refunds(con, r.start, r.end, ids)}
         if r.preset not in ("today", "yesterday"):  # one day needs no chart
             parts["daily"] = lambda con: read_daily_payments(con, r.start, r.end, ids)
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            numbers_job = pool.submit(live_page.compared, r, ids, {"numbers": read_payment_numbers})
-            rest_job = pool.submit(live_page.read, parts)
-            numbers, numbers_errors = numbers_job.result()
-            rest, rest_errors = rest_job.result()
-        errors.update(numbers_errors)
-        errors.update(rest_errors)
+        # two connections: the numbers for both windows, the other parts shared between them
+        out, read_errors = live_page.compared(r, ids, {"numbers": read_payment_numbers}, parts)
+        errors.update(read_errors)
         return {"range": live_page.range_info(r), "read_at": live_page.iso(now), "excluded_accounts": len(ids),
-                "numbers": numbers["numbers"], "reasons": rest["reasons"], "refunds": rest["refunds"],
-                "daily": rest.get("daily"), "errors": errors}
+                "numbers": out["numbers"], "reasons": out["reasons"], "refunds": out["refunds"],
+                "daily": out.get("daily"), "errors": errors}
 
     return live_page.respond(f"payments {r.key}", f"bookings:payments:{r.key}", compute)
 
@@ -145,15 +140,11 @@ def demand(range: str | None = None, frm: str | None = Query(None, alias="from")
             "routes_searched": read_routes_searched, "routes_booked": read_routes_booked,
             "airlines_booked": read_airlines_booked, "cities_searched": read_cities_searched,
             "hotels_booked": read_hotels_booked}.items()}
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            numbers_job = pool.submit(live_page.compared, r, ids, {"numbers": read_demand_numbers})
-            top_job = pool.submit(live_page.read, top)
-            numbers, numbers_errors = numbers_job.result()
-            lists, list_errors = top_job.result()
-        errors.update(numbers_errors)
-        errors.update(list_errors)
+        # two connections: the numbers for both windows, the lists shared between them
+        lists, read_errors = live_page.compared(r, ids, {"numbers": read_demand_numbers}, top)
+        errors.update(read_errors)
         return {"range": live_page.range_info(r), "read_at": live_page.iso(now), "excluded_accounts": len(ids),
-                "numbers": numbers["numbers"],
+                "numbers": lists["numbers"],
                 "routes": {"searched": lists["routes_searched"], "booked": lists["routes_booked"]},
                 "airlines_booked": lists["airlines_booked"],
                 "cities": {"searched": lists["cities_searched"], "booked": lists["hotels_booked"]},
@@ -167,11 +158,12 @@ def _detail(product: str, booking_id: str) -> dict:
         return lambda con: read(con, product, booking_id)
 
     def compute():
-        # Every part is found through the booking row, so three transactions read them at the same time.
+        # Every part is found through the booking row, so two transactions read them at the same time (the payment
+        # and its webhooks are the heavier reads, so they get a connection to themselves).
         out, errors = live_page.read_parallel(
-            {"booking": bind(read_booking), "also_in_chat": bind(read_also_in_chat)},
-            {"payment": bind(read_payment), "webhooks": bind(read_webhooks)},
-            {"wallet": bind(read_wallet), "user": bind(read_user)})
+            {"booking": bind(read_booking), "also_in_chat": bind(read_also_in_chat), "wallet": bind(read_wallet),
+             "user": bind(read_user)},
+            {"payment": bind(read_payment), "webhooks": bind(read_webhooks)})
         booking = out["booking"]
         if booking is None and "booking" not in errors:
             raise HTTPException(404, "No such booking")

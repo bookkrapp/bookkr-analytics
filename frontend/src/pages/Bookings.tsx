@@ -65,14 +65,15 @@ function BookingsTab({ sp, setParam, openDetail }: {
   const status = STATUS.some(([k]) => k === sp.get("status")) ? sp.get("status")! : "confirmed";
   const user = sp.get("user");
   // The page offset is tied to the filters it was chosen under, so a filter or range change is back on page 1 in the same render.
-  const fk = JSON.stringify([product, status, user, rangeParams()]);
+  // A user's list is all of their bookings, whenever they were made: the range doesn't apply to it.
+  const fk = JSON.stringify([product, status, user, user ? null : rangeParams()]);
   const [page, setPage] = useState({ fk, offset: 0 });
   const offset = page.fk === fk ? page.offset : 0;
   const setOffset = (o: number) => setPage({ fk, offset: o });
   const [metric, setMetric] = useState<"count" | "gbv">("count");
 
   const { data, error, loading } = useApi("/api/bookings");
-  const list = useApi("/api/bookings/list", { product, status, offset, ...(user ? { user } : {}) });
+  const list = useApi("/api/bookings/list", { product, status, offset, ...(user ? { user } : {}) }, { useDays: !user });
 
   const numbers = (() => {
     if (error && !data) return <ErrorBox error={error} />;
@@ -131,7 +132,7 @@ function BookingsTab({ sp, setParam, openDetail }: {
           <Chips value={product} options={PRODUCT} onChange={(v) => setParam({ product: v })} />
           {user && (
             <div className="chips">
-              <button type="button" className="chip-btn on" onClick={() => setParam({ user: null })}>Only this user's bookings ✕</button>
+              <button type="button" className="chip-btn on" onClick={() => setParam({ user: null })}>This user's bookings, all time ✕</button>
             </div>
           )}
         </div>
@@ -139,14 +140,16 @@ function BookingsTab({ sp, setParam, openDetail }: {
           <ErrorBox error={Object.values(L.errors ?? {})[0] as string ?? "the list couldn't be read"} />
         ) : (
           <div>
-            <Table cards rows={rows} empty="No bookings match these filters in this range." onRow={(r) => openDetail(r.product, r.id)} cols={[
+            <Table cards rows={rows} empty={user ? "No bookings match these filters." : "No bookings match these filters in this range."} onRow={(r) => openDetail(r.product, r.id)} cols={[
               { key: "created_at", label: "Created", render: (r) => fmtIST(r.created_at) },
               { key: "product", label: "Product", render: (r) => (r.product === "hotels" ? "Hotel" : "Flight") },
               { key: "route", label: "Route / hotel", render: (r) => <span className="wrap">{r.route ?? "—"}{r.airline ? ` · ${r.airline}` : ""}</span> },
               { key: "travellers", label: "Travellers", num: true, render: (r) => r.travellers ?? "—" },
               { key: "amount_inr", label: "Amount", num: true, render: (r) => fmtINR(r.amount_inr) },
               { key: "wallet_inr", label: "Wallet", num: true, render: (r) => (r.wallet_inr ? fmtINR(r.wallet_inr) : "—") },
-              { key: "status", label: "Status", render: (r) => <span title={r.failure_reason ?? undefined}>{label(r.status)}</span> },
+              { key: "status", label: "Status", render: (r) => (
+                <span title={r.failure_reason ?? undefined}>{label(r.status)}
+                  {r.failure_reason && <div className="muted small wrap">{r.failure_reason}</div>}</span>) },
               { key: "user", label: "User", render: (r) => (r.guest ? `guest ${r.user}` : r.user) },
               { key: "chat", label: "Chat", render: (r) => (r.chat_session_id ? "yes" : "—") },
             ]} />

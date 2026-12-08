@@ -81,10 +81,11 @@ function FrictionTab({ sub }: { sub: Sub }) {
   const group = sub.key === "ai" ? "ai" : "technical";
   const [closed, setClosed] = useState(false);
   const { rangeParams } = useFilters();
-  const { data: rep, error, loading } = useApi("/api/friction/report", { group, closed: closed ? 1 : 0 });
+  const { data: rep, error, loading, fresh } = useApi("/api/friction/report", { group, closed: closed ? 1 : 0 });
   const header = <PageHeader path="/tech" sub={sub} />;
   if (error && !rep) return <>{header}<ErrorBox error={error} /></>;
-  if (!rep || rep.group !== group || !!rep.closed !== closed) return <>{header}{loading || !error ? <Loading /> : <ErrorBox error={error!} />}</>;
+  // useApi keeps the last report while another range loads: never show it under the new range
+  if (!rep || !fresh || rep.group !== group || !!rep.closed !== closed) return <>{header}{loading || !error ? <Loading /> : <ErrorBox error={error!} />}</>;
   const rows: any[] = rep.issues ?? [];
   const line = coverageLine(rep);
   return (
@@ -124,7 +125,7 @@ const indexed = (rows: any[]) => rows.map((r, i) => ({ ...r, id: i }));
 function QualityTab({ header }: { header: ReactNode }) {
   const nav = useNavigate();
   const { rangeParams } = useFilters();
-  const { data, error, loading } = useApi("/api/quality/live", {}, { pollMs: 60000 });
+  const { data, error, loading } = useApi("/api/quality/live", {});
   if (error && !data) return <>{header}<ErrorBox error={error} /></>;
   // never show one range's numbers under another range's selection
   if (!data || !isFor(data.range, rangeParams())) return <>{header}{loading || !error ? <Loading /> : <ErrorBox error={error!} />}</>;

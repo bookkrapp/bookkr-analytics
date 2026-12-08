@@ -177,3 +177,18 @@ def test_endpoints_reaggregate_and_latest_errors_normalise():
     assert quality.read_errors_by_endpoint(con, START, END, EX) == [{"path": "/a/:id", "n": 5}, {"path": "/b", "n": 4}]
     con = FakeCon(lambda sql: (["at", "path", "status"], [("t", "/u/a@b.com", "500")]))
     assert quality.read_latest_errors(con, START, END, EX)[0]["path"] == "/u/:id"
+
+
+@pytest.mark.parametrize("name", ["daily", "by_endpoint", "latest_errors"])
+def test_server_errors_include_everyone(name):
+    con = FakeCon()
+    READERS[name](con)
+    sql, params = con.sent[0]
+    assert "excluded" not in params and "$excluded" not in sql and '"userId"' not in sql
+
+
+@pytest.mark.parametrize("name", ["numbers", "latest_down"])
+def test_ratings_still_exclude_team_accounts(name):
+    con = FakeCon()
+    READERS[name](con)
+    assert "$excluded" in con.sent[0][0] and con.sent[0][1]["excluded"] == EX

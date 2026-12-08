@@ -77,9 +77,9 @@ export const NAV_NEW: Section[] = [
   },
   {
     path: "/people", label: "Users", icon: "👥", subs: [
-      { key: "signups", label: "Sign-ups & sources", icon: "✍️", question: "Who signed up, how, and where did they come from?", applies: STD },
-      { key: "activity", label: "Activity & retention", icon: "🙋", question: "How many people use Bookkr, do they come back, and who uses it most?", applies: STD },
-      { key: "wallet", label: "Wallet & referrals", icon: "👛", question: "How much wallet credit is out there, are vouchers being used, and how are referrals going?", applies: STD },
+      { key: "signups", label: "Sign-ups & sources", icon: "✍️", question: "Who signed up, how, and where did they come from?", applies: { date: true } },
+      { key: "activity", label: "Activity & retention", icon: "🙋", question: "How many people use Bookkr, do they come back, and who uses it most?", applies: { date: true } },
+      { key: "wallet", label: "Wallet & referrals", icon: "👛", question: "How much wallet credit is out there, are vouchers being used, and how are referrals going?", applies: { date: true } },
     ],
   },
   { path: "/conversion", label: "Funnel", icon: "🔻", subs: [] },
