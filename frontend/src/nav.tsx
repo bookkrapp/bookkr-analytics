@@ -84,6 +84,13 @@ export const NAV_NEW: Section[] = [
       { key: "demand", label: "Demand", icon: "🔎", question: "What do people search for, and which routes, airlines and cities do they actually book?", applies: { date: true } },
     ],
   },
+  {
+    path: "/people", label: "Users", icon: "👥", subs: [
+      { key: "signups", label: "Sign-ups & sources", icon: "✍️", question: "Who signed up, how, and where did they come from?", applies: STD },
+      { key: "activity", label: "Activity & retention", icon: "🙋", question: "How many people use Bookkr, do they come back, and who uses it most?", applies: STD },
+      { key: "wallet", label: "Wallet & referrals", icon: "👛", question: "How much wallet credit is out there, are vouchers being used, and how are referrals going?", applies: STD },
+    ],
+  },
   { path: "/support", label: "Support", icon: "🎧", subs: [] },
   { path: "/conversations", label: "Conversations", icon: "💬", subs: [] },
   { path: "/groups-live", label: "Groups", icon: "👥", subs: [] },

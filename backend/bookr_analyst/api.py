@@ -698,6 +698,10 @@ from .groups_api import router as _groups_router  # noqa: E402
 
 app.include_router(_groups_router)
 
+from .users_api import router as _users_router  # noqa: E402
+
+app.include_router(_users_router)
+
 
 # Static frontend ------------------------------------------------------------
 

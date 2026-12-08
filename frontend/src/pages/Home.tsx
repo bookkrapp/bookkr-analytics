@@ -93,7 +93,7 @@ export default function Home() {
         {bookingTile("Flights confirmed", "flights")}
         {bookingTile("Hotels confirmed", "hotels")}
         {signups
-          ? <KpiC label="New sign-ups" n={signups.accounts} fmt={fmtNum} sub={signupSub()} />
+          ? <KpiC label="New sign-ups" n={signups.accounts} fmt={fmtNum} sub={signupSub()} onClick={() => nav({ pathname: "/people/signups", search })} />
           : broken("New sign-ups", "signups")}
         {support
           ? <KpiC label="Support tickets raised" n={support.raised} fmt={fmtNum}
