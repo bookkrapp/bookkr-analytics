@@ -14,7 +14,7 @@ const num = (c: Cmp) => (c?.value == null ? 0 : c.value);
 const updatedAt = (s?: string) =>
   s ? new Date(s).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
 /** The answer's `range` is the one the request asked for (`rangeParams()`: a preset, or custom from/to). */
-const isFor = (range: any, want: Record<string, string | number>) =>
+export const isFor = (range: any, want: Record<string, string | number>) =>
   want.from ? range?.preset === "custom" && range.from === want.from && range.to === want.to : range?.preset === want.range;
 
 export default function Home() {

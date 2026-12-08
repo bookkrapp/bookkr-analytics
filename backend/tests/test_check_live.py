@@ -165,7 +165,7 @@ def test_schema_check_uses_the_catalog(check_live):
 
 
 def test_expected_covers_the_brief(check_live):
-    assert len(check_live.EXPECTED) == 28
+    assert len(check_live.EXPECTED) == 29  # + ExtractedIntent (Funnel)
     assert len(check_live.OPS_OBJECTS) == 4
 
 

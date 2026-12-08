@@ -86,9 +86,9 @@ def compared(r: Range, ids: list[str], readers: dict[str, WindowReader],
     return {**out, **{name: cur[name] for name in current_only}}, errors
 
 
-def respond(label: str, key: str, compute: Callable[[], T]) -> T:
-    """`compute()` cached for 20 s under `key`, its time logged under `label` (no ids in the log); 503 when Bookkr's
-    database can't be used."""
+def respond(label: str, key: str, compute: Callable[[], T], ttl_s: float = live.NUMBERS_TTL_S) -> T:
+    """`compute()` cached for `ttl_s` (20 s) under `key`, its time logged under `label` (no ids in the log); 503 when
+    Bookkr's database can't be used."""
     def timed():
         t0 = time.monotonic()
         out = compute()
@@ -96,6 +96,6 @@ def respond(label: str, key: str, compute: Callable[[], T]) -> T:
         return out
 
     try:
-        return live.cached(key, live.NUMBERS_TTL_S, timed)
+        return live.cached(key, ttl_s, timed)
     except live.LiveUnavailable as e:
         raise HTTPException(503, str(e)) from None

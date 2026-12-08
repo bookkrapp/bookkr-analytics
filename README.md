@@ -54,7 +54,7 @@ Neon (source)  ──read-only, one REPEATABLE READ snapshot──►  sync.py
 | PII masking | `backend/bookr_analyst/masking.py` |
 | Extract + swap-in | `backend/bookr_analyst/sync.py` |
 | Derived tables & metric definitions | `backend/bookr_analyst/transform.py` |
-| API endpoints | `backend/bookr_analyst/api.py` (`/api/overview`, `/api/funnel`, `/api/ops`, `/api/sessions`, `/api/sessions/{id}`, `/api/meta`, `POST /api/sync`); `home_api.py` (`/api/home`, live); `auth.py` (`POST /api/auth/login`, `POST /api/auth/logout`, `/api/auth/me`) |
+| API endpoints | `backend/bookr_analyst/api.py` (`/api/overview`, `/api/ops`, `/api/sessions`, `/api/sessions/{id}`, `/api/meta`, `POST /api/sync`); `home_api.py` (`/api/home`, live); `funnel_api.py` (`/api/funnel`, `/api/funnel/part`, `/api/funnel/stage`, `/api/funnel/checkout`, live); `auth.py` (`POST /api/auth/login`, `POST /api/auth/logout`, `/api/auth/me`) |
 | UI pages | `frontend/src/pages/*.tsx` |
 
 ### Live data and login
@@ -63,7 +63,7 @@ Neon (source)  ──read-only, one REPEATABLE READ snapshot──►  sync.py
 - **Range** (in the URL): `today` (default), `yesterday`, `7d`, `30d`, `month`, or a custom `from`/`to` (IST dates, `YYYY-MM-DD`) of at most **92 days**, ending no later than today. Days are IST; each tile is compared with the previous period of the same length.
 - **Excluded accounts** are the union of `OPS_EXCLUDED_EMAILS` (comma-separated emails, resolved to user ids on the server), `INTERNAL_USER_IDS` and `INTERNAL_EMAIL_DOMAINS`. They are left out of every live number. Set `OPS_EXCLUDED_EMAILS` on Render before deploying, or team traffic counts as customers.
 - **Login:** the Bookkr admin login, checked through `BACKEND_URL`. With `BACKEND_URL` unset on a laptop there is no login; on Render (`RENDER` set) the app will not start without it. If Bookkr's backend is down at sign-in the page says it could not reach Bookkr; people already signed in stay signed in.
-- **Old pages** (Overview, Funnel, Ops, Users, Conversations, Friction Finder, Ask) still read the synced copy and sit under "Old pages" in the menu. Refresh data, the start-up sync and the Friction scheduler exist for them only.
+- **Old pages** (Overview, Ops, Users, Conversations, Friction Finder, Ask) still read the synced copy and sit under "Old pages" in the menu. Refresh data, the start-up sync and the Friction scheduler exist for them only.
 
 ### Safety & privacy
 - The sync opens the source connection with `read_only = True` and a `statement_timeout`, so it cannot write. **Still, `.env` currently uses the `neondb_owner` login.** Create the read-only role in [sql/create_readonly_role.sql](sql/create_readonly_role.sql) and swap the connection string. Also reset the owner password, because it was shared in chat.
@@ -73,7 +73,7 @@ Neon (source)  ──read-only, one REPEATABLE READ snapshot──►  sync.py
 - The sync writes a fresh copy into a build schema in one transaction and swaps it in for `analyst` on commit. The `friction` schema (findings, reviews, exports) is never touched by a sync.
 
 ### Metric definitions (in `transform.py`)
-- **Funnel stage** = furthest stage a chat session reached: Chat created → User engaged (≥1 user message) → Intent captured (intent-confirmation card, flow state `intent_ready`, or a multi-city phase) → Search run (flight or hotel search row) → Results shown (flight/hotel results card or panel) → Booking attempted → Booked (`FlightBooking.status = BOOKED`).
+- **Funnel stage** = furthest stage a chat session reached: Chat created → User engaged (≥1 user message) → Intent captured (intent-confirmation card, flow state `intent_ready`, or a multi-city phase) → Search run (flight or hotel search row) → Results shown (flight/hotel results card or panel) → Booking attempted → Booked (`FlightBooking.status = BOOKED`). The live Funnel (`readers/funnel.py`, menu path `/conversion`) uses the same stages and journeys for the chats started in the range, with two differences: Booked = a confirmed flight (`BOOKED`/`TICKETED`) or hotel (`CONFIRMED`) made from the chat, and a message card or panel of 8 KB or more (stored size) counts as results without being read, because reading those would not fit in the 8 s limit.
 - **Journey** (`session_facts.journey_type`, the Funnel and Conversations filter) = what the user came to do, first match wins: *Trip planning* (a plan card, the `multi_city` flow, a `multi_city_trip_planning` intent or a `trip_plan_options` panel) → *Flight + hotel* (searched, or for chats with no search asked for, both) → *Round-trip flight* (a round-trip search, or a `ROUND_TRIP` intent when no search ran) → *One-way flight* → *Hotel only* → *Not clear yet*. Needs a sync after deploy (Refresh data) to appear.
 - **Booked / GMV** = `FlightBooking.status = 'BOOKED'`, sum of `amountPayable` (INR). Hotel bookings are not included yet.
 - **Ops severity**: *critical* = money taken but no confirmed booking (`FAILED` with `CAPTURED`/`VOID_PENDING`/`CAPTURED_AWAITING_PROVIDER`, or pending with a captured payment). *Warning* = pending for more than 30 minutes, or booked without a confirmation email. *Info* = failed but resolved, or failed before payment.

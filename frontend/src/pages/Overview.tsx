@@ -57,7 +57,7 @@ export default function Overview() {
           </Card>
           <div className="next-links">
             Go deeper: <Link to="/overview/bookings">💰 Bookings &amp; GMV</Link> · <Link to="/overview/demand">📍 Demand</Link> ·{" "}
-            <Link to="/funnel/conversion">🔻 Funnel</Link> · <Link to="/users/activity">👥 Users</Link>
+            <Link to="/conversion">🔻 Funnel</Link> · <Link to="/users/activity">👥 Users</Link>
           </div>
         </>
       )}

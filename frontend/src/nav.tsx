@@ -22,15 +22,6 @@ export const NAV: Section[] = [
     ],
   },
   {
-    path: "/funnel", label: "Funnel", icon: "🔻", subs: [
-      { key: "conversion", label: "Conversion", icon: "🔻", question: "How far do chats get, from the first message to a booking, and where do they stop?", applies: { ...STD, journey: true } },
-      { key: "effort", label: "Speed & effort", icon: "⏱️", question: "How much effort does it take a user to reach a search?", applies: { ...STD, journey: true } },
-      { key: "journeys", label: "Journeys compared", icon: "🧭", question: "Which kinds of trips do users come for, and which ones convert?", applies: STD },
-      { key: "planning", label: "Trip planning", icon: "🗺️", question: "Do users ask Bookkr to plan a trip or search directly, and how far do plans get?", applies: STD },
-      { key: "checkout", label: "Checkout steps", icon: "🧾", question: "Once a user starts booking, at which checkout step do they drop off?", applies: STD },
-    ],
-  },
-  {
     path: "/ops", label: "Booking & payment ops", icon: "💳", subs: [
       { key: "attention", label: "Needs action", icon: "🚨", question: "What needs someone now: money taken with no booking, bookings stuck at TripJack, customers waiting on support?", applies: { all_time: true, internal: true } },
       { key: "payments", label: "Payments", icon: "💳", question: "How many Razorpay payments succeed, by method, why do the rest fail, and what was refunded?", applies: STD },
@@ -84,11 +75,12 @@ export const NAV_NEW: Section[] = [
       { key: "ai", label: "AI", icon: "🤖", question: "Where did the AI misread or mishandle chats, and what should change in prompts and training data?", applies: { date: true } },
     ],
   },
+  { path: "/conversion", label: "Funnel", icon: "🔻", subs: [] },
 ];
 
 export const section = (path: string) => [...NAV_NEW, ...NAV].find((s) => s.path === path)!;
 
-/** The sub-page from the URL (/funnel/:sub), falling back to the first one. */
+/** The sub-page from the URL (/overview/:sub), falling back to the first one. */
 export function useSub(path: string): Sub {
   const { sub } = useParams();
   const s = section(path);

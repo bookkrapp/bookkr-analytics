@@ -238,7 +238,7 @@ def overview(days: int = 30, exclude_internal: bool = True):
             "top_hotel_destinations": hotels, "ops": ops}
 
 
-# Funnel ---------------------------------------------------------------------
+# Journeys (Conversations filter; the Funnel is live, funnel_api.py) ------------------
 
 JOURNEYS = ("one_way", "round_trip", "flight_hotel", "hotel", "trip_plan", "unclear")
 
@@ -248,99 +248,6 @@ def _need_journeys(con, column: str = "journey_type") -> None:
     if not con.execute("""SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema()
                           AND table_name = 'session_facts' AND column_name = $c""", {"c": column}).fetchone():
         raise HTTPException(409, "The data was synced before this report existed. Press Refresh data once to rebuild it.")
-
-
-@app.get("/api/funnel")
-def funnel(days: int = 30, exclude_internal: bool = True, journey: str | None = None):
-    if journey and journey not in JOURNEYS:
-        raise HTTPException(400, f"journey must be one of {list(JOURNEYS)}")
-    with connect() as con:
-        _need_journeys(con)
-        w = _window(con, days)
-        p = {"s": w["start"], "e": w["end"], "x": exclude_internal, "journey": journey}
-        every = "FROM session_facts WHERE created_at >= $s AND created_at < $e AND (NOT $x OR NOT is_internal)"
-        base = f"{every} AND ($journey IS NULL OR journey_type = $journey)"
-        stages = rows(con, f"""
-            SELECT st.level, st.name,
-                   (SELECT count(*) {base} AND stage_level >= st.level) AS sessions,
-                   (SELECT count(*) {base} AND stage_level = st.level) AS ended_here
-            FROM stages st ORDER BY st.level""", p)
-        top = stages[0]["sessions"] if stages else 0
-        for i, s in enumerate(stages):
-            prev_n = stages[i - 1]["sessions"] if i else s["sessions"]
-            s["pct_of_start"] = round(100 * s["sessions"] / top, 1) if top else 0
-            s["pct_of_prev"] = round(100 * s["sessions"] / prev_n, 1) if prev_n else 0
-        by_journey = rows(con, f"""
-            SELECT journey_type AS journey, count(*) AS sessions, count(DISTINCT user_id) AS users,
-                   count(*) FILTER (WHERE stage_level >= 4) AS searched,
-                   count(*) FILTER (WHERE stage_level >= 5) AS results_shown,
-                   count(*) FILTER (WHERE stage_level >= 6) AS booking_attempted,
-                   count(*) FILTER (WHERE stage_level >= 7) AS booked,
-                   round(avg(n_user_msgs), 1) AS avg_user_msgs
-            {every} GROUP BY 1 ORDER BY 2 DESC""", p)  # every journey, so the rows stay comparable under a filter
-        weekly = rows(con, f"""
-            SELECT CAST(date_trunc('week', created_local) AS DATE) AS week, count(*) AS sessions,
-                   count(*) FILTER (WHERE stage_level >= 3) AS intent_captured,
-                   count(*) FILTER (WHERE stage_level >= 4) AS searched,
-                   count(*) FILTER (WHERE stage_level >= 6) AS booking_attempted,
-                   count(*) FILTER (WHERE stage_level >= 7) AS booked
-            {base} GROUP BY 1 ORDER BY 1""", p)
-        ux = one(con, f"""
-            SELECT round(avg(n_user_msgs), 1) AS avg_user_msgs_per_session,
-                   percentile_cont(0.5) WITHIN GROUP (ORDER BY user_msgs_before_search) FILTER (WHERE first_search_at IS NOT NULL) AS median_user_msgs_to_search,
-                   round(CAST(percentile_cont(0.5) WITHIN GROUP (ORDER BY minutes_to_first_search)
-                              FILTER (WHERE minutes_to_first_search >= 0) AS NUMERIC), 1) AS median_minutes_to_search,
-                   round(100.0 * count(*) FILTER (WHERE current_flow = 'unresolved') / nullif(count(*), 0), 1) AS pct_unresolved_flow,
-                   round(100.0 * count(*) FILTER (WHERE n_user_msgs > 0 AND stage_level <= 3) / nullif(count(*), 0), 1) AS pct_no_search,
-                   count(*) FILTER (WHERE n_failure_msgs > 0) AS sessions_with_failures
-            {base}""", p)
-    return {"stages": stages, "by_journey": by_journey, "weekly": weekly, "ux": ux}
-
-
-@app.get("/api/funnel/planning")
-def planning(days: int = 30, exclude_internal: bool = True):
-    """Trip planning vs direct search: who asked Bookkr to plan a trip, how far they got, and how they convert."""
-    with connect() as con:
-        _need_journeys(con, "plan_shown")
-        w = _window(con, days)
-        p = {"s": w["start"], "e": w["end"], "x": exclude_internal}
-        every = "FROM session_facts WHERE created_at >= $s AND created_at < $e AND (NOT $x OR NOT is_internal)"
-        side = "CASE WHEN journey_type = 'trip_plan' THEN 'planned' WHEN journey_type = 'unclear' THEN 'unclear' ELSE 'direct' END"
-        compare = rows(con, f"""
-            SELECT {side} AS side, count(*) AS sessions, count(DISTINCT user_id) AS users,
-                   count(*) FILTER (WHERE n_flight_searches + n_hotel_searches > 0) AS searched,
-                   count(*) FILTER (WHERE n_flight_searches > 0) AS flight_searched,
-                   count(*) FILTER (WHERE n_hotel_searches > 0) AS hotel_searched,
-                   count(*) FILTER (WHERE stage_level >= 5) AS results_shown,
-                   count(*) FILTER (WHERE stage_level >= 6) AS booking_attempted,
-                   count(*) FILTER (WHERE stage_level >= 7) AS booked,
-                   coalesce(sum(gmv), 0) AS gmv,
-                   round(avg(n_user_msgs), 1) AS avg_user_msgs
-            {every} GROUP BY 1""", p)
-        steps = one(con, f"""
-            SELECT count(*) AS asked,
-                   count(*) FILTER (WHERE plan_shown) AS plan_shown,
-                   count(*) FILTER (WHERE plan_dates_picked) AS dates_picked,
-                   count(*) FILTER (WHERE n_flight_searches + n_hotel_searches > 0) AS searched,
-                   count(*) FILTER (WHERE stage_level >= 6) AS booking_attempted,
-                   count(*) FILTER (WHERE stage_level >= 7) AS booked
-            {every} AND journey_type = 'trip_plan'""", p)
-        both = one(con, f"""
-            SELECT count(*) FILTER (WHERE planned AND direct) AS both,
-                   count(*) FILTER (WHERE planned AND NOT direct) AS planned_only,
-                   count(*) FILTER (WHERE direct AND NOT planned) AS direct_only
-            FROM (SELECT user_id, bool_or(journey_type = 'trip_plan') AS planned,
-                         bool_or(journey_type NOT IN ('trip_plan', 'unclear')) AS direct
-                  {every} GROUP BY 1) u""", p)
-        weekly = rows(con, f"""
-            SELECT CAST(date_trunc('week', created_local) AS DATE) AS week,
-                   count(*) FILTER (WHERE journey_type = 'trip_plan') AS planned,
-                   count(*) FILTER (WHERE journey_type NOT IN ('trip_plan', 'unclear')) AS direct
-            {every} GROUP BY 1 ORDER BY 1""", p)
-    labels = [("asked", "Asked for a trip plan"), ("plan_shown", "Plan ideas shown"), ("dates_picked", "Dates picked"),
-              ("searched", "Flights or hotels searched"), ("booking_attempted", "Booking attempted"), ("booked", "Booked")]
-    funnel_steps = [{"key": k, "name": n, "sessions": (steps or {}).get(k, 0)} for k, n in labels]
-    return {"compare": compare, "steps": funnel_steps, "users": both, "weekly": weekly}
 
 
 # Ask (phase 2) --------------------------------------------------------------
@@ -685,6 +592,10 @@ app.include_router(_bookings_router)
 from .chats_api import router as _chats_router  # noqa: E402
 
 app.include_router(_chats_router)
+
+from .funnel_api import router as _funnel_router  # noqa: E402
+
+app.include_router(_funnel_router)
 
 
 # Static frontend ------------------------------------------------------------

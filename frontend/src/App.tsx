@@ -5,7 +5,6 @@ import { PRESETS, useFilters } from "./filters";
 import { NAV, NAV_NEW } from "./nav";
 import Login from "./pages/Login";
 import Overview from "./pages/Overview";
-import Funnel from "./pages/Funnel";
 import Ops from "./pages/Ops";
 import Sessions from "./pages/Sessions";
 import SessionDetail from "./pages/SessionDetail";
@@ -18,6 +17,7 @@ import Quality from "./pages/Quality";
 import Tracker from "./pages/Tracker";
 import Home from "./pages/Home";
 import TechAI from "./pages/TechAI";
+import FunnelLive from "./pages/FunnelLive";
 
 const MAX_CUSTOM_DAYS = 92;
 /** Today's date in IST (a fixed +05:30), as YYYY-MM-DD. */
@@ -100,7 +100,7 @@ function SyncStatus() {
 
 const OLD_TABS: Record<string, string> = { priorities: "brief" };
 
-/** /funnel → /funnel/conversion, keeping the query string (and mapping old ?tab= links). */
+/** /overview → /overview/summary, keeping the query string (and mapping old ?tab= links). */
 function FirstSub({ path }: { path: string }) {
   const loc = useLocation();
   const sp = new URLSearchParams(loc.search);
@@ -231,12 +231,15 @@ function Shell({ login, onLogout }: { login: boolean; onLogout: () => void }) {
             <Route path="/tech" element={<Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />} />
             <Route path="/tech/:sub" element={<TechAI />} />
             <Route path="/friction" element={<Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />} />
+            <Route path="/conversion" element={<FunnelLive />} />
+            {/* the synced-copy Funnel and its sub-pages became the live one */}
+            <Route path="/funnel" element={<Navigate to={{ pathname: "/conversion", search: loc.search }} replace />} />
+            <Route path="/funnel/:sub" element={<Navigate to={{ pathname: "/conversion", search: loc.search }} replace />} />
             {/* each dashboard opens on its first sub-page; old links like /friction?tab=queue keep working */}
             {NAV.filter((s) => s.subs.length && s.path !== "/friction").map((s) => (
               <Route key={s.path} path={s.path} element={<FirstSub path={s.path} />} />
             ))}
             <Route path="/overview/:sub" element={<Overview />} />
-            <Route path="/funnel/:sub" element={<Funnel />} />
             <Route path="/ops/:sub" element={<Ops />} />
             <Route path="/users/:sub" element={<Users />} />
             <Route path="/growth/:sub" element={<Growth />} />

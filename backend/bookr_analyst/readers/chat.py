@@ -111,21 +111,29 @@ def read_chat_list(con, start, end, excluded, booked: str, group: str, offset: i
     page only. Chats of excluded accounts (by the chat's creator) are left out."""
     if booked not in YES_NO or group not in YES_NO:
         raise ValueError(f"unknown filter: {booked!r}, {group!r}")
-    flight_ok, hotel_ok = PRODUCTS["flights"]["confirmed"], PRODUCTS["hotels"]["confirmed"]
-    flight_booked = f"""EXISTS (SELECT 1 FROM "FlightBooking" f WHERE f."chatSessionId" = c.id AND {flight_ok})"""
-    hotel_booked = f"""EXISTS (SELECT 1 FROM "HotelBookingState" h WHERE h."chatSessionId" = c.id AND {hotel_ok})"""
-    is_group = f"""(c."isGroupChat" IS TRUE AND {_MEMBERS} >= 2)"""
     # A filter is tested on every chat of the window; what is only shown is worked out for the page's 50.
     tests = [f"({'' if flag == 'yes' else 'NOT '}{test})" for flag, test in
-             ((booked, f"({flight_booked} OR {hotel_booked})"), (group, is_group)) if flag != "any"]
-    rows = db.rows(con, f"""WITH filtered AS (
+             ((booked, f"({_FLIGHT_BOOKED} OR {_HOTEL_BOOKED})"), (group, _IS_GROUP)) if flag != "any"]
+    return list_page(con, f"""filtered AS (
         SELECT c.id, c."userId", c."createdAt" AS created
           FROM "ChatSession" c
          WHERE {live.in_window('c."createdAt"')} AND {live.not_excluded('c."userId"')}{''.join(' AND ' + t for t in tests)}
-     ),
+     )""", {"start": start, "end": end, "excluded": excluded, "offset": offset})
+
+
+_FLIGHT_BOOKED = f"""EXISTS (SELECT 1 FROM "FlightBooking" f WHERE f."chatSessionId" = c.id AND {PRODUCTS['flights']['confirmed']})"""
+_HOTEL_BOOKED = f"""EXISTS (SELECT 1 FROM "HotelBookingState" h WHERE h."chatSessionId" = c.id AND {PRODUCTS['hotels']['confirmed']})"""
+_IS_GROUP = f"""(c."isGroupChat" IS TRUE AND {_MEMBERS} >= 2)"""
+
+
+def list_page(con, ctes: str, params: dict) -> dict:
+    """One page (50, newest first) of the chats in the CTE `filtered` (columns `id`, `created`): `{rows, total}`, rows
+    as read_chat_list describes them. `ctes` is the text after WITH, ending with `filtered AS (...)`; `params` binds its
+    placeholders and `$offset`. The counts are grouped over the page only."""
+    rows = db.rows(con, f"""WITH {ctes},
      page AS (
-        SELECT c.id, f.created, {utc_iso('c."createdAt"')} AS created_at, {_USER}, {is_group} AS is_group,
-               {flight_booked} AS flight_booked, {hotel_booked} AS hotel_booked
+        SELECT c.id, f.created, {utc_iso('c."createdAt"')} AS created_at, {_USER}, {_IS_GROUP} AS is_group,
+               {_FLIGHT_BOOKED} AS flight_booked, {_HOTEL_BOOKED} AS hotel_booked
           FROM (SELECT * FROM filtered ORDER BY created DESC, id LIMIT {LIST_LIMIT} OFFSET $offset) f
           JOIN "ChatSession" c ON c.id = f.id
      ),
@@ -142,8 +150,7 @@ def read_chat_list(con, start, end, excluded, booked: str, group: str, offset: i
        LEFT JOIN msgs ON msgs.id = page.id
        LEFT JOIN fs ON fs.id = page.id
        LEFT JOIN hs ON hs.id = page.id
-      ORDER BY page.created DESC, page.id""",
-                  {"start": start, "end": end, "excluded": excluded, "offset": offset})
+      ORDER BY page.created DESC, page.id""", params)
     return {"rows": [_list_row(r) for r in rows if r["id"] is not None], "total": rows[0]["total"] if rows else 0}
 
 

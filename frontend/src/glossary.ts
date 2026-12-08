@@ -15,6 +15,14 @@ export const G: Record<string, string> = {
   top_hotels: "Most searched hotel destinations, with the average stay length and average number of adults.",
 
   // Funnel
+  fl_chats: "Chats started in the range, by people who are not on the team or test list. The funnel follows these chats wherever they got to, even after the range ends.",
+  fl_per_100: "Confirmed bookings made in the range for every 100 searches run in it, flights and hotels apart. Confirmed = flight BOOKED or TICKETED, hotel CONFIRMED.",
+  fl_stages: "Each chat counts at every stage up to the furthest it reached, so the bars never rise. The % is the share of the stage before that got this far. Click a stage for the chats that stopped there.",
+  fl_results: "A flight or hotel results card or panel was shown. Cards of 8 KB or more are counted as results without being opened (in checks on production, almost all of them were).",
+  fl_booked: "A confirmed flight (BOOKED or TICKETED) or hotel (CONFIRMED) was made from the chat. Booking attempted = any flight or hotel booking was started.",
+  fl_no_search: "The user typed something, but no flight or hotel search ran: the chat stopped at intent captured or earlier.",
+  fl_journeys: "What each chat was for, with how many of those chats booked. Click a journey to filter the stages and speed & effort to it.",
+  fl_checkout: "From the app's checkout events: each bar counts attempts (booking_attempt_id) that saw that step, in the order steps usually come. Click a step for the attempts whose last step was that one. Not compared with the previous period.",
   funnel: "Each chat is counted at the furthest stage it reached. The % is the share of the previous stage that made it this far, so a big drop shows where users get stuck.",
   stage_engaged: "The user sent at least one message.",
   money_product: "Confirmed = flight BOOKED or TICKETED, hotel CONFIRMED, started in the range. GBV is the full price including the part paid from the wallet; card / UPI = GBV minus wallet. Failed leaves out checkouts the traveller walked away from (shown as Abandoned). Click a number for its bookings.",

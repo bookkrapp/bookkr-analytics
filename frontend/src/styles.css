@@ -221,6 +221,15 @@ tr.click:hover td { background: var(--surface-2); }
 .funnel-bar > div { height: 100%; background: var(--series-1); border-radius: 0 4px 4px 0; }
 .funnel-num { font-variant-numeric: tabular-nums; text-align: right; }
 .funnel-num .muted { margin-left: 6px; }
+.funnel-row.click { cursor: pointer; border-radius: 6px; padding-left: 4px; padding-right: 4px; }
+.funnel-row.click:hover, .funnel-row.click:focus-visible { background: var(--surface-2); }
+/* A card that loads its section when opened (Funnel) */
+details.fold > summary { list-style: none; display: flex; align-items: center; gap: 8px; margin: 0; color: inherit; font-size: inherit; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before { content: "▸"; color: var(--text-muted); }
+details.fold[open] > summary::before { content: "▾"; }
+details.fold > summary h2 { margin: 0; }
+details.fold[open] > summary { margin-bottom: 12px; }
 .journey-pick { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .journey-pick button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 99px; border: 1px solid var(--border);
   background: var(--surface-1); color: var(--text-secondary); cursor: pointer; }

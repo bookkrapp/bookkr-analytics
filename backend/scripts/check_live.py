@@ -30,7 +30,8 @@ from bookr_analyst.readers import bookings, payments, support, users  # noqa: E4
 EXPECTED: dict[str, list[str]] = {
     'public."User"': ["id", "createdAt", "deletedAt", "signupSource", "email", "passwordHash", "phone"],
     'public."UserIdentity"': ["userId", "provider"],
-    'public."ChatSession"': ["id", "userId", "createdAt", "isGroupChat"],
+    # panelCards: only its stored size and each card's `type` (Funnel)
+    'public."ChatSession"': ["id", "userId", "createdAt", "isGroupChat", "panelCards"],
     'public."Message"': ["id", "chatSessionId", "userId", "role", "kind", "content", "metadata", "createdAt", "deletedAt"],
     'public."ChatSessionMember"': ["id", "chatSessionId", "userId", "role", "status", "joinedAt", "endedAt", "createdAt"],
     'public."ChatMembershipPeriod"': ["id", "membershipId", "visibleFrom", "endedAt", "createdAt"],
@@ -67,7 +68,11 @@ EXPECTED: dict[str, list[str]] = {
     'public."SourceVisit"': ["visitorId", "source", "rawSource", "landingPath", "referrerHost", "createdAt"],
     'public."AssistantMessageFeedback"': ["id", "isPositive", "comment", "messageId", "chatSessionId", "userId", "createdAt"],
     'public."LlmCallLog"': ["chatSessionId", "task", "model", "success", "latencyMs", "costUsd", "createdAt"],
-    'public."UnifiedChatFlowState"': ["chatSessionId", "currentFlow", "flightState", "createdAt", "updatedAt"],
+    # flightState, multiCityState, travelIntent: only `status`, `phase`, `tripType` (Funnel)
+    'public."UnifiedChatFlowState"': ["chatSessionId", "currentFlow", "flightState", "multiCityState", "travelIntent",
+                                      "createdAt", "updatedAt"],
+    # parameters: only `origin` and `destination` are tested for presence (Funnel journeys)
+    'public."ExtractedIntent"': ["chatSessionId", "intentType", "confidence", "parameters", "createdAt", "deletedAt"],
     'public."HotelCatalogueSyncRun"': ["status", "startedAt", "finishedAt"],
 }
 
