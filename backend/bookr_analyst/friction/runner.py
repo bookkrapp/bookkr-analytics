@@ -133,13 +133,18 @@ def _rules_items(sig: list[dict], turns: list[dict]) -> list[dict]:
     return items
 
 
+def _chunks(ids: list[str], n: int = 400):
+    """`(ids, "?,?,…")` in slices of n, for `IN (…)` lists."""
+    for i in range(0, len(ids), n):
+        chunk = ids[i:i + n]
+        yield chunk, ",".join("?" * len(chunk))
+
+
 def judged_before(c, session_ids: list[str]) -> set[str]:
     """The chats Claude has already looked at: in analysed_chats, or (from before that table) with a finding from an
     llm run. A run skips them, so a chat that goes on into a later day is never judged twice."""
     out: set[str] = set()
-    for i in range(0, len(session_ids), 400):
-        chunk = session_ids[i:i + 400]
-        q = ",".join("?" * len(chunk))
+    for chunk, q in _chunks(session_ids):
         out |= {r[0] for r in c.execute(
             f"""SELECT session_id FROM analysed_chats WHERE session_id IN ({q})
                 UNION SELECT f.session_id FROM findings f JOIN runs r ON r.id = f.run_id
@@ -149,11 +154,8 @@ def judged_before(c, session_ids: list[str]) -> set[str]:
 
 def _record_judged(c, session_ids: list[str], day: date, run_id: int) -> None:
     at = now_iso()
-    for i in range(0, len(session_ids), 400):
-        chunk = session_ids[i:i + 400]
-        c.execute("INSERT INTO analysed_chats (session_id, day, run_id, analysed_at) VALUES "
-                  + ",".join(["(?,?,?,?)"] * len(chunk)) + " ON CONFLICT (session_id) DO NOTHING",
-                  [v for sid in chunk for v in (sid, day.isoformat(), run_id, at)])
+    c.executemany("INSERT INTO analysed_chats (session_id, day, run_id, analysed_at) VALUES (?,?,?,?) "
+                  "ON CONFLICT (session_id) DO NOTHING", [(sid, day.isoformat(), run_id, at) for sid in session_ids])
 
 
 def run_day(day: date, use_llm: bool | None = None, triggered_by: str = "cli", run_id: int | None = None,
@@ -169,7 +171,8 @@ def run_day(day: date, use_llm: bool | None = None, triggered_by: str = "cli", r
         bundles = load_day(day, exclude_internal=cfg.get("exclude_internal_users", True), session_ids=session_ids)
         with conn() as c:   # reviewed by a person, or judged by Claude in an earlier run: left as they are
             skip = {r[0] for r in c.execute("SELECT DISTINCT session_id FROM items WHERE verdict <> 'pending'")}
-            skip |= judged_before(c, [b["facts"]["session_id"] for b in bundles])
+            if not session_ids:   # chats asked for by id are judged again on purpose
+                skip |= judged_before(c, [b["facts"]["session_id"] for b in bundles])
         todo, skipped = [], 0
         for b in bundles:
             sid = b["facts"]["session_id"]
@@ -185,7 +188,9 @@ def run_day(day: date, use_llm: bool | None = None, triggered_by: str = "cli", r
         results: dict[str, dict] = {}   # session_id -> {summary, items, source}
         usage = {"input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
         judged = 0
-        not_judged: set[str] = set()   # over the per-run cap, or Claude's answer failed: free for a later run
+        # over the per-run cap, or Claude's answer failed: not recorded as judged, so if the chat goes on into a later
+        # day that day's run judges it (the job does not re-run a finished day)
+        not_judged: set[str] = set()
         if mode == "llm":
             ranked = sorted((b for b in todo if b["score"] >= th["judge_min_score"]), key=lambda b: -b["score"])
             cands = ranked[: cfg["llm"]["max_sessions_per_run"]]
@@ -237,9 +242,7 @@ def run_day(day: date, use_llm: bool | None = None, triggered_by: str = "cli", r
         n_items = 0
         with conn() as c:
             analysed = [b["facts"]["session_id"] for b in todo]
-            for i in range(0, len(analysed), 400):
-                chunk = analysed[i:i + 400]
-                q = ",".join("?" * len(chunk))
+            for chunk, q in _chunks(analysed):
                 old = [r[0] for r in c.execute(f"SELECT id FROM findings WHERE session_id IN ({q})", chunk)]
                 if old:
                     oq = ",".join("?" * len(old))

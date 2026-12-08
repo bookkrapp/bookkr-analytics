@@ -1,4 +1,4 @@
-"""Install (or remove) the launchd job that runs the Friction Finder catch-up on this Mac.
+"""Install (or remove) the launchd job that runs the Friction Finder on this Mac.
 
     python scripts/install_friction_job.py              # read config/friction_schedule.json, (re)load the job
     python scripts/install_friction_job.py --uninstall
@@ -40,19 +40,22 @@ def load_schedule(path: Path = SCHEDULE) -> dict:
 
 
 FALLBACK_PATH = "/opt/homebrew/bin:/usr/local/bin:~/.local/bin:/usr/bin:/bin"
+CAFFEINATE = "/usr/bin/caffeinate"
 
 
 def build_plist(cfg: dict, python: str, script: str, workdir: str, log: str,
                 path: str | None = None, claude: str | None = None) -> dict:
     """launchd starts jobs with a minimal PATH, so an npm-installed `claude` (env node) would not run.
-    The installing shell's PATH and the claude found on it are passed through."""
+    The installing shell's PATH and the claude found on it are passed through. The job runs under caffeinate, so once
+    started (at the scheduled time, or on wake if the Mac was asleep) the Mac stays awake until it ends; -s only
+    holds on AC power, and a closed lid on battery still sleeps."""
     h, m = map(int, cfg["time"].split(":"))
     env = {"PATH": path or ":".join(os.path.expanduser(p) for p in FALLBACK_PATH.split(":"))}
     if claude:
         env["CLAUDE_CLI_PATH"] = claude
     return {
         "Label": LABEL,
-        "ProgramArguments": [python, script],
+        "ProgramArguments": [CAFFEINATE, "-i", "-s", python, script],
         "WorkingDirectory": workdir,
         "StartCalendarInterval": [{"Weekday": DAYS.index(d), "Hour": h, "Minute": m} for d in cfg["days"]],
         "EnvironmentVariables": env,

@@ -1,6 +1,6 @@
 {
-  "days": ["mon", "wed", "fri"],
-  "time": "02:00",
+  "days": ["mon", "wed", "sat"],
+  "time": "06:00",
   "max_days": 7,
-  "lookback_days": 30
+  "recent_days": 3
 }

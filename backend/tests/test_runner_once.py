@@ -23,7 +23,10 @@ class Cur:
 
 class FakeConn:
     def __init__(self, judged_before=()):
-        self.judged_before, self.sql = list(judged_before), []
+        self.judged_before, self.sql, self.many = list(judged_before), [], []
+
+    def executemany(self, sql, seq):
+        self.many.append((sql, list(seq)))
 
     def execute(self, sql, params=()):
         self.sql.append((sql, list(params)))
@@ -69,9 +72,9 @@ def _setup(monkeypatch, fake, fail=()):
 
 
 def _recorded(fake):
-    sql, params = next((s, p) for s, p in fake.sql if s.startswith("INSERT INTO analysed_chats"))
+    sql, rows = next((s, r) for s, r in fake.many if s.startswith("INSERT INTO analysed_chats"))
     assert "ON CONFLICT (session_id) DO NOTHING" in sql
-    return [params[i] for i in range(0, len(params), 4)], params
+    return rows
 
 
 def test_chats_judged_before_are_skipped_and_the_judged_ones_recorded(monkeypatch):
@@ -80,9 +83,8 @@ def test_chats_judged_before_are_skipped_and_the_judged_ones_recorded(monkeypatc
     out = runner.run_day(DAY, use_llm=True, run_id=7)
     assert "a" not in judged and out["skipped_reviewed"] == 1
     assert sorted(judged) == ["b", "c"]                         # the cap of 2: d is not judged
-    ids, params = _recorded(fake)
-    assert ids == ["b"]                                          # c failed and d was over the cap: both left open
-    assert params[1] == "2026-12-08" and params[2] == 7
+    (row,) = _recorded(fake)                                     # c failed and d was over the cap: both left open
+    assert row[:3] == ("b", "2026-12-08", 7)
     # chats with a finding from an earlier llm run count as judged too (runs from before analysed_chats)
     union = next(s for s, _ in fake.sql if "FROM analysed_chats" in s)
     assert "JOIN runs r ON r.id = f.run_id" in union and "r.mode = 'llm'" in union
@@ -92,4 +94,11 @@ def test_a_rules_run_records_nothing(monkeypatch):
     fake = FakeConn()
     _setup(monkeypatch, fake)
     runner.run_day(DAY, use_llm=False, run_id=8)
-    assert not any(s.startswith("INSERT INTO analysed_chats") for s, _ in fake.sql)
+    assert not fake.many
+
+
+def test_chats_asked_for_by_id_are_judged_again(monkeypatch):
+    fake = FakeConn(judged_before=["a"])
+    judged = _setup(monkeypatch, fake)
+    runner.run_day(DAY, use_llm=True, run_id=9, session_ids=["a"])
+    assert "a" in judged and not any("FROM analysed_chats" in s for s, _ in fake.sql)

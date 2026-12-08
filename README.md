@@ -109,12 +109,12 @@ one day of chats ──► rule signals (score) ──► LLM judge (Claude, opt
 
 A launchd job on your Mac analyses the chats since its last run, using your Claude CLI login (never an API key): every IST day after the newest one analysed, and always the last `recent_days` (3), up to yesterday, at most `max_days` (7). Older gaps are left alone, since those issues may be fixed by now. A chat belongs to the day of its last user message and is judged **once**: `friction.analysed_chats` records every chat Claude looked at, and later runs skip it, so a chat that goes on into another day is never judged twice or replaced (a chat continued on a later day keeps its first judgement; the later messages are not analysed). It then groups issues, writes briefs and refreshes the RAG pack. Results are written to the shared analyst database, so they appear on UAT when the run ends. A day counts as analysed when `friction.runs` has an `llm` run with status `done` for it.
 
-1. Edit `config/friction_schedule.json`: `days` (mon..sun), `time` (24-hour HH:MM, local), `max_days` (default 7), `recent_days` (default 3).
+1. `config/friction_schedule.json` holds the schedule: Mon, Wed and Sat at 06:00 local time, `max_days` 7, `recent_days` 3. On that schedule each run covers the 2–3 days since the one before, and a missed run is made up by the next (up to 7 days), so every day is judged without anyone stepping in.
 2. From `backend/`, run `.venv/bin/python scripts/install_friction_job.py` (add `--print` to preview). Re-run it after every edit to the schedule.
-3. Check `data/logs/friction-job.log`. `python scripts/run_friction.py --dry-run` lists the missing days without syncing or judging.
+3. Check `data/logs/friction-job.log`. `python scripts/run_friction.py --dry-run` lists the days the next run would analyse, without syncing or judging. `launchctl print gui/$(id -u)/com.bookkr.analyst.friction` shows the schedule, the number of runs and the last exit code.
 4. Remove the job with `python scripts/install_friction_job.py --uninstall`.
 
-The laptop must be awake: if it is asleep at the set time, launchd runs the job when it wakes.
+If the laptop is asleep at the set time, launchd runs the job when it wakes; if it is shut down, that run is skipped and the next one makes it up. The job runs under `caffeinate -i -s`, so once started it keeps the Mac awake until it ends (on AC power; a closed lid on battery still sleeps). To have it start on time every time, schedule a wake once: `sudo pmset repeat wakeorpoweron MWS 05:55:00`.
 
 ## Ask
 

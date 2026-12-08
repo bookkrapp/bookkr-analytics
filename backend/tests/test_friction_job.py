@@ -46,7 +46,7 @@ def test_lock_prevents_second_run(tmp_path):
 
 
 def test_plist_has_one_entry_per_day(tmp_path):
-    cfg = {"days": ["mon", "wed", "fri"], "time": "02:30", "max_days": 7, "lookback_days": 30}
+    cfg = {"days": ["mon", "wed", "fri"], "time": "02:30", "max_days": 7, "recent_days": 3}
     data = inst.build_plist(cfg, python="/venv/bin/python", script="/repo/backend/scripts/run_friction.py",
                             workdir="/repo/backend", log="/repo/data/logs/friction-job.log")
     out = tmp_path / "x.plist"
@@ -57,7 +57,9 @@ def test_plist_has_one_entry_per_day(tmp_path):
         {"Weekday": 3, "Hour": 2, "Minute": 30},
         {"Weekday": 5, "Hour": 2, "Minute": 30},
     ]
-    assert back["ProgramArguments"] == ["/venv/bin/python", "/repo/backend/scripts/run_friction.py"]
+    # kept awake until the run ends
+    assert back["ProgramArguments"] == ["/usr/bin/caffeinate", "-i", "-s", "/venv/bin/python",
+                                        "/repo/backend/scripts/run_friction.py"]
     assert back["WorkingDirectory"] == "/repo/backend"
     assert back["StandardOutPath"] == back["StandardErrorPath"] == "/repo/data/logs/friction-job.log"
     assert back["Label"] == "com.bookkr.analyst.friction"
@@ -65,7 +67,8 @@ def test_plist_has_one_entry_per_day(tmp_path):
 
 def test_schedule_file_is_valid():
     cfg = inst.load_schedule(Path(__file__).resolve().parents[2] / "config" / "friction_schedule.json")
-    assert cfg["max_days"] >= 1 and cfg["days"]
+    assert cfg["max_days"] >= cfg["recent_days"] >= 1 and cfg["days"]
+    assert "lookback_days" not in cfg   # replaced by recent_days
 
 
 def test_plist_has_path_and_claude_cli():
