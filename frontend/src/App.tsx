@@ -13,6 +13,7 @@ import Groups from "./pages/Groups";
 import Ask from "./pages/Ask";
 import Users from "./pages/Users";
 import FrictionReview from "./pages/FrictionReview";
+import Friction from "./pages/Friction";
 import FrictionIssue from "./pages/FrictionIssue";
 import Growth from "./pages/Growth";
 import Quality from "./pages/Quality";
@@ -115,11 +116,16 @@ function FirstSub({ path }: { path: string }) {
   return <Navigate to={`${path}/${want}${qs ? `?${qs}` : ""}`} replace />;
 }
 
-/** /friction/123 is a chat in the review queue (linked from issues); every other old Friction page is now Tech & AI issues. */
+/** Friction Finder tools that Tech & AI issues doesn't cover; they stay open (linked from Tech & AI). */
+const FRICTION_TOOLS = new Set(["patterns", "queue", "rules"]);
+
+/** /friction/123 is a chat in the review queue (linked from issues); the tools above stay; the rest is Tech & AI issues now. */
 function FrictionOrReview() {
   const { sub } = useParams();
   const loc = useLocation();
-  return sub && /^\d+$/.test(sub) ? <FrictionReview /> : <Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />;
+  if (sub && /^\d+$/.test(sub)) return <FrictionReview />;
+  if (sub && FRICTION_TOOLS.has(sub)) return <Friction />;
+  return <Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />;
 }
 
 /** The old /conversations/:id address is the live chat page now. */

@@ -1,7 +1,7 @@
 // Tech & AI issues: the ranked friction issues for the range at the top, one tab per owner group.
 // Reads the laptop-run analysis in the shared `friction` data (GET /api/friction/report?range|from|to&group=).
 import { useState, type ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { apiFetch, useApi } from "../api";
 import { Bars, Card, Empty, ErrorBox, KpiC, Loading, Table } from "../components";
 import { useFilters } from "../filters";
@@ -100,6 +100,10 @@ function FrictionTab({ sub }: { sub: Sub }) {
         {group === "technical" && <TechExport />}
       </div>
       {rows.length ? <Issues rows={rows} /> : <Empty text={closed ? "No closed issues in this range." : "No open issues in this range."} />}
+      <div className="muted small" style={{ marginTop: 12 }}>
+        More from the Friction Finder (its own period picker):{" "}
+        <Link to="/friction/patterns">Patterns</Link> · <Link to="/friction/queue">Review queue</Link> · <Link to="/friction/rules">Rules</Link>
+      </div>
       {group === "ai" && (
         <Card title="AI action items">
           <div className="small muted" style={{ marginBottom: 8 }}>Examples and rules for the prompts: the intent RAG pack, plus the dataset files for response quality and fine-tuning.</div>
