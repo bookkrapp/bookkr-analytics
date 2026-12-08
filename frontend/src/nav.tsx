@@ -91,10 +91,10 @@ export const NAV_NEW: Section[] = [
       { key: "technical", label: "Technical", icon: "⚙️", question: "Which technical problems hurt users most, and what should engineering fix first?", applies: { date: true } },
       { key: "ai", label: "AI", icon: "🤖", question: "Where did the AI misread or mishandle chats, and what should change in prompts and training data?", applies: { date: true } },
       { key: "quality", label: "Ratings & errors", icon: "👍", question: "How do users rate Bookkr's replies, and which endpoints fail?", applies: { date: true } },
-      { key: "services", label: "Services", icon: "🩺", question: "Are Bookkr's services up right now?", applies: {} },
     ],
   },
   { path: "/board", label: "Fix board", icon: "🗂️", subs: [] },
+  { path: "/services", label: "Services health/balance", icon: "🩺", subs: [] },
 ];
 
 export const section = (path: string) => [...NAV_NEW, ...NAV].find((s) => s.path === path)!;

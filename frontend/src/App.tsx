@@ -21,6 +21,7 @@ import Home from "./pages/Home";
 import TechAI from "./pages/TechAI";
 import Board from "./pages/Board";
 import BoardRemoved from "./pages/BoardRemoved";
+import ServicesHealth from "./pages/ServicesHealth";
 import UsersLive from "./pages/UsersLive";
 import Bookings from "./pages/Bookings";
 import Chat from "./pages/Chat";
@@ -161,7 +162,7 @@ const isOldPath = (p: string) => NAV.some((s) => s.path !== "/friction" && (p ==
 const MENU_HIDDEN = new Set(["/ask", "/tracker", "/friction", "/quality", "/growth", "/users", "/overview", "/ops"]);
 const SUB_HIDDEN = new Set(["/ops/outcomes", "/overview/bookings", "/overview/demand", "/ops/payments", "/ops/support", "/ops/attention"]);
 /** Pages with their own period picker, or no period at all: the range bar at the top would do nothing there. */
-const noRangeBar = (p: string) => p.startsWith("/friction") || p.startsWith("/board") || /^\/(conversations|chats)\/[^/]+/.test(p);
+const noRangeBar = (p: string) => p.startsWith("/friction") || p.startsWith("/board") || p.startsWith("/services") || /^\/(conversations|chats)\/[^/]+/.test(p);
 
 type Auth = { state: "checking" | "login" | "app" | "error"; login: boolean };
 
@@ -272,6 +273,8 @@ function Shell({ login, onLogout }: { login: boolean; onLogout: () => void }) {
             <Route path="/tech" element={<Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />} />
             <Route path="/tech/:sub" element={<TechAI />} />
             <Route path="/board" element={<Board />} />
+            <Route path="/services" element={<ServicesHealth />} />
+            <Route path="/tech/services" element={<Navigate to={{ pathname: "/services", search: loc.search }} replace />} />
             <Route path="/board/removed" element={<BoardRemoved />} />
             <Route path="/friction" element={<Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />} />
             <Route path="/conversion" element={<FunnelLive />} />

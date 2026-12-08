@@ -149,8 +149,10 @@ def main(argv=None) -> int:
                     f"in {time.time() - t0:.0f}s")
                 # after_daily_run writes the weekly brief on a Sunday and the monthly one on a month's last day,
                 # so it runs for every processed day, not just the last
-                log(f"{day}: grouping issues, writing briefs and the RAG pack")
-                IS.after_daily_run(day)
+                log(f"{day}: grouping issues, writing briefs, the RAG pack and plain-English summaries")
+                after = IS.after_daily_run(day) or {}
+                log(f"{day}: {after.get('gists', 0)} summaries written"
+                    + (f" (summaries failed: {after['gists_error']})" if after.get("gists_error") else ""))
             except Exception as e:  # noqa: BLE001
                 failed += 1
                 log(f"{day}: FAILED {type(e).__name__}: {e}")

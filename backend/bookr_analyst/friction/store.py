@@ -135,6 +135,11 @@ BEGIN
                  WHERE table_schema = current_schema() AND table_name = 'issues' AND column_name = 'removed_by') THEN
     ALTER TABLE issues ADD COLUMN removed_by TEXT;
   END IF;
+  -- a plain-English summary for the founder, written by the daily run (gists.py); NULL until written
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = current_schema() AND table_name = 'issues' AND column_name = 'gist') THEN
+    ALTER TABLE issues ADD COLUMN gist TEXT;
+  END IF;
 END $$;
 -- one-time data migrations that have run (see resort_buckets)
 CREATE TABLE IF NOT EXISTS migrations (key TEXT PRIMARY KEY, done_at TEXT);

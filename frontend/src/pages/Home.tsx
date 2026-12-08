@@ -129,7 +129,7 @@ export default function Home() {
           <div>
             {sv ? (
               <span>
-                <Link to={`/tech/services${search}`}>{sv.overall?.level === "up" ? "All services OK" : <>{sv.overall?.label}{bad.length ? `: ${bad.map((r: any) => r.name).join(", ")}` : ""}</>} →</Link> <NowTag />
+                <Link to={`/services${search}`}>{sv.overall?.level === "up" ? "All services OK" : <>{sv.overall?.label}{bad.length ? `: ${bad.map((r: any) => r.name).join(", ")}` : ""}</>} →</Link> <NowTag />
               </span>
             ) : svc.error ? <span className="muted">Service status unavailable <NowTag /></span> : <span className="muted">Checking services… <NowTag /></span>}
           </div>

@@ -56,11 +56,27 @@ export function useIssueActions() {
 }
 
 /** Compact issue rows; stacked cards at 800px and narrower. */
-export function IssueRows({ rows, selected, onToggle, onAdd, busy }: {
+/** The accordion panel of a top issue: the plain-English summary (the reviewer's description until the daily run writes one). */
+function IssueGist({ r }: { r: any }) {
+  return (
+    <div className="gist">
+      {r.gist ? <p>{r.gist}</p>
+        : <p>{r.description} <span className="muted small">(A plain-English summary comes with the next laptop run.)</span></p>}
+      <div className="muted small">
+        {fmtNum(r.users)} users · {fmtNum(r.chats)} chats in this period{r.booked_chats ? ` · ${fmtNum(r.booked_chats)} still booked` : ""}
+        {" · "}<Link to={`/friction/issue/${r.id}`}>Open the issue →</Link>
+      </div>
+    </div>
+  );
+}
+
+export function IssueRows({ rows, selected, onToggle, onAdd, busy, gists }: {
   rows: any[]; selected: Set<number>; onToggle: (id: number) => void; onAdd?: (id: number) => void; busy?: boolean;
+  /** Rows open into their plain-English summary (the tabs' top 5). */
+  gists?: boolean;
 }) {
   return (
-    <Table cards rows={rows} cols={[
+    <Table cards rows={rows} expand={gists ? (r) => <IssueGist r={r} /> : undefined} cols={[
       { key: "sel", label: "Select", render: (r) => <input type="checkbox" aria-label={`Select ${r.title}`} checked={selected.has(r.id)} onChange={() => onToggle(r.id)} /> },
       { key: "priority", label: "Priority", render: (r) => <PriorityBadge p={r.priority} /> },
       { key: "title", label: "Issue", render: (r) => (

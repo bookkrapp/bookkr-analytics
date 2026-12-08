@@ -6,7 +6,6 @@ import { isFor, useApi } from "../api";
 import { Bars, Broken, BrokenKpi, Card, Empty, ErrorBox, KpiC, Loading, Table } from "../components";
 import { useFilters } from "../filters";
 import { fmtIST, fmtNum } from "../format";
-import { Services } from "./Quality";
 import { useSub, PageHeader, type Sub } from "../nav";
 import { Dataset } from "./Friction";
 import { RagPack } from "./FrictionReport";
@@ -62,7 +61,7 @@ function FrictionTab({ sub }: { sub: Sub }) {
     setPending((h) => new Set([...(h ?? []), ...(only ?? ids)]));
     bumpRefresh();
   };
-  const list = (items: any[]) => <IssueRows rows={items} selected={sel.selected} onToggle={sel.toggle} busy={act.busy} onAdd={closed ? undefined : (id) => run(act.setStatus([id], "todo"), [id])} />;
+  const list = (items: any[], gists = false) => <IssueRows rows={items} gists={gists} selected={sel.selected} onToggle={sel.toggle} busy={act.busy} onAdd={closed ? undefined : (id) => run(act.setStatus([id], "todo"), [id])} />;
   return (
     <div className={sel.selected.size ? "has-sel" : undefined}>
       {header}
@@ -77,7 +76,7 @@ function FrictionTab({ sub }: { sub: Sub }) {
       ) : rows.length ? (
         <>
           <h3 style={{ margin: "12px 0 8px" }}>Top 5</h3>
-          {list(rows.slice(0, 5))}
+          {list(rows.slice(0, 5), true)}
           {rows.length > 5 && (
             <details style={{ marginTop: 14 }}>
               <summary className="strong">More open issues ({rows.length - 5})</summary>
@@ -188,6 +187,5 @@ function QualityTab({ header }: { header: ReactNode }) {
 export default function TechAI() {
   const sub = useSub("/tech");
   if (sub.key === "quality") return <QualityTab header={<PageHeader path="/tech" sub={sub} />} />;
-  if (sub.key === "services") return <><PageHeader path="/tech" sub={sub} /><Services /></>;
   return <FrictionTab key={sub.key} sub={sub} />;
 }
