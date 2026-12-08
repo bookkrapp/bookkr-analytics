@@ -15,7 +15,7 @@ async function send(method: string, path: string, body?: any) {
 }
 
 export const STATUS_LABEL: Record<string, string> = {
-  open: "Open", in_progress: "Being fixed", fixed: "Fixed", wont_fix: "Won't fix", not_issue: "Not an issue",
+  open: "Open", in_progress: "Planned", fixed: "Fixed", wont_fix: "Won't fix", not_issue: "Not an issue",
 };
 
 export function PriorityBadge({ p }: { p?: string }) {
@@ -35,7 +35,7 @@ const periodLabel = (period: string, p: any) =>
     : period === "week" || period === "last7" ? `${fmtDate(p.start)} – ${fmtDate(p.end)}`
       : new Date(p.start + "T00:00:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" });
 
-function Brief({ rep, onMade }: { rep: any; onMade: () => void }) {
+export function Brief({ rep, onMade }: { rep: any; onMade?: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const b = rep.brief?.content;
@@ -46,7 +46,7 @@ function Brief({ rep, onMade }: { rep: any; onMade: () => void }) {
       if (!s || s.status === "running") return;
       setBusy(false);
       if (s.status?.startsWith("failed")) setErr(s.status);
-      onMade();
+      onMade?.();
     }, 3000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -71,9 +71,9 @@ function Brief({ rep, onMade }: { rep: any; onMade: () => void }) {
         <h2>📋 Analyst brief<Info k="f_brief" /></h2>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           {rep.brief && <span className="muted small">Written {fmtIST(rep.brief.created_at)} · {rep.brief.triggered_by === "schedule" ? "automatic" : "on request"}</span>}
-          <button className="btn" disabled={busy || !rep.llm_enabled} onClick={make}>
+          {rep.period && rep.period !== "range" && <button className="btn" disabled={busy || !rep.llm_enabled} onClick={make}>
             {busy ? "Writing… (about a minute)" : rep.brief ? "Rewrite" : "Write brief"}
-          </button>
+          </button>}
         </div>
       </div>
       {err && <div className="down small">{err}</div>}
@@ -147,7 +147,7 @@ function TeamChip({ team }: { team?: string }) {
 
 const SEV = (s: number) => (s >= 2.5 ? ["High", "high"] : s >= 1.75 ? ["Medium", "medium"] : ["Low", "low"]);
 
-function IssueCard({ r, onOpen }: { r: any; onOpen: () => void }) {
+export function IssueCard({ r, onOpen }: { r: any; onOpen: () => void }) {
   const [sev, cls] = SEV(r.avg_severity);
   return (
     <button className={`issue-card ${r.priority?.toLowerCase()}`} onClick={onOpen}>
@@ -155,7 +155,8 @@ function IssueCard({ r, onOpen }: { r: any; onOpen: () => void }) {
         <PriorityBadge p={r.priority} />
         <span className="issue-title">{r.title}</span>
         {r.regression && <span className="tag bad">Back after fix</span>}
-        {r.status === "in_progress" && <span className="tag">Being fixed</span>}
+        {r.status === "in_progress" && <span className="tag">Planned</span>}
+        {r.status !== "open" && r.status !== "in_progress" && r.status_label && <span className="tag">{r.status_label}</span>}
       </div>
       <div className="issue-stats">
         <span title="Users who hit this issue">👥 <b>{fmtNum(r.users)}</b> users</span>
@@ -178,7 +179,7 @@ function IssueTable({ rows, nav }: { rows: any[]; nav: (p: string) => void }) {
       { key: "priority", label: "", render: (r) => <PriorityBadge p={r.priority} /> },
       { key: "title", label: "Issue", render: (r) => (
         <div className="issue-cell">
-          <div className="strong">{r.title}{r.regression && <span className="tag bad">Back after fix</span>}{r.status === "in_progress" && <span className="tag">Being fixed</span>}</div>
+          <div className="strong">{r.title}{r.regression && <span className="tag bad">Back after fix</span>}{r.status === "in_progress" && <span className="tag">Planned</span>}</div>
           <div className="muted small">{r.theme} · {r.owner_label}</div>
         </div>) },
       { key: "users", label: "Users", num: true, info: "f_issue_users" },

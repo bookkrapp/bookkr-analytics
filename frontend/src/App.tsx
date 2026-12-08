@@ -11,13 +11,13 @@ import Sessions from "./pages/Sessions";
 import SessionDetail from "./pages/SessionDetail";
 import Ask from "./pages/Ask";
 import Users from "./pages/Users";
-import Friction from "./pages/Friction";
 import FrictionReview from "./pages/FrictionReview";
 import FrictionIssue from "./pages/FrictionIssue";
 import Growth from "./pages/Growth";
 import Quality from "./pages/Quality";
 import Tracker from "./pages/Tracker";
 import Home from "./pages/Home";
+import TechAI from "./pages/TechAI";
 
 const MAX_CUSTOM_DAYS = 92;
 /** Today's date in IST (a fixed +05:30), as YYYY-MM-DD. */
@@ -112,16 +112,17 @@ function FirstSub({ path }: { path: string }) {
   return <Navigate to={`${path}/${want}${qs ? `?${qs}` : ""}`} replace />;
 }
 
-/** /friction/brief etc. are sub-pages; /friction/123 is a chat in the review queue. */
+/** /friction/123 is a chat in the review queue (linked from issues); every other old Friction page is now Tech & AI issues. */
 function FrictionOrReview() {
   const { sub } = useParams();
-  return sub && /^\d+$/.test(sub) ? <FrictionReview /> : <Friction />;
+  const loc = useLocation();
+  return sub && /^\d+$/.test(sub) ? <FrictionReview /> : <Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />;
 }
 
 /** Paths of the old pages, which read the synced copy (Refresh data belongs to them only). */
 const isOldPath = (p: string) => NAV.some((s) => s.path !== "/friction" && (p === s.path || p.startsWith(s.path + "/")));
 /** Not shown in the menu: unused (spec §14). Their addresses still open. */
-const MENU_HIDDEN = new Set(["/ask", "/tracker"]);
+const MENU_HIDDEN = new Set(["/ask", "/tracker", "/friction"]);
 const SUB_HIDDEN = new Set(["/ops/outcomes"]);
 /** Pages with their own period picker, or no period at all: the range bar at the top would do nothing there. */
 const noRangeBar = (p: string) => p.startsWith("/friction") || /^\/conversations\/[^/]+/.test(p);
@@ -175,9 +176,22 @@ function Shell({ login, onLogout }: { login: boolean; onLogout: () => void }) {
           Bookr Analyst<small>Internal analytics</small>
         </div>
         <nav className="nav" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setMenuOpen(false); }}>
-          {NAV_NEW.map((s) => (
-            <NavLink key={s.path} to={s.path} className={loc.pathname === s.path ? "active" : ""}><span><span aria-hidden className="nav-ico">{s.icon}</span>{s.label}</span></NavLink>
-          ))}
+          {NAV_NEW.map((s) => {
+            const open = loc.pathname === s.path || loc.pathname.startsWith(s.path + "/");
+            return (
+              <div key={s.path}>
+                <NavLink to={s.path} className={open ? "active" : ""}><span><span aria-hidden className="nav-ico">{s.icon}</span>{s.label}</span></NavLink>
+                {open && s.subs.length > 0 && (
+                  <div className="nav-subs">
+                    {s.subs.map((x, i) => (
+                      <NavLink key={x.key} to={`${s.path}/${x.key}`}
+                               className={({ isActive }) => (isActive || (i === 0 && loc.pathname === s.path) ? "active" : "")}>{x.label}</NavLink>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
           <div className="section">From the synced copy</div>
           {NAV.filter((s) => !MENU_HIDDEN.has(s.path)).map((s) => {
             const open = loc.pathname === s.path || loc.pathname.startsWith(s.path + "/");
@@ -214,8 +228,11 @@ function Shell({ login, onLogout }: { login: boolean; onLogout: () => void }) {
           <Routes>
             <Route path="/" element={toHome} />
             <Route path="/home" element={<Home />} />
+            <Route path="/tech" element={<Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />} />
+            <Route path="/tech/:sub" element={<TechAI />} />
+            <Route path="/friction" element={<Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />} />
             {/* each dashboard opens on its first sub-page; old links like /friction?tab=queue keep working */}
-            {NAV.filter((s) => s.subs.length).map((s) => (
+            {NAV.filter((s) => s.subs.length && s.path !== "/friction").map((s) => (
               <Route key={s.path} path={s.path} element={<FirstSub path={s.path} />} />
             ))}
             <Route path="/overview/:sub" element={<Overview />} />

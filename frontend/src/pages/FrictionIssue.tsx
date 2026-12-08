@@ -16,6 +16,7 @@ export default function FrictionIssue() {
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [mergeId, setMergeId] = useState("");
   useEffect(() => {
     getJSON<any>(`/api/friction/issues/${id}`).then((d) => { setS(d); setNote(d.status_note ?? ""); }).catch((e) => setErr(e.message));
   }, [id]);
@@ -32,12 +33,25 @@ export default function FrictionIssue() {
     } catch (e: any) { setMsg(e.message); }
     setSaving(false);
   };
+  const merge = async () => {
+    const drop = Number(mergeId);
+    if (!drop || drop === Number(id)) return setMsg("Enter another issue's number");
+    if (!window.confirm(`Merge issue #${drop} into #${id}? Its chats move here and it is marked Not an issue.`)) return;
+    setSaving(true); setMsg(null);
+    try {
+      const res = await apiFetch(`/api/friction/issues/${id}/merge`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ drop }) });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.detail ?? res.statusText);
+      setS(d); setMergeId(""); setMsg(`Merged #${drop} into this issue`);
+    } catch (e: any) { setMsg(e.message); }
+    setSaving(false);
+  };
   const users = new Set(s.items.map((i: any) => i.session_id)).size;
   const booked = new Set(s.items.filter((i: any) => i.outcome === "Booked").map((i: any) => i.session_id)).size;
   return (
     <>
       <div>
-        <div className="small"><Link to="/friction/issues">← Issues by priority</Link></div>
+        <div className="small"><Link to={s.bucket === "technical" ? "/tech/technical" : "/tech/ai"}>← Tech &amp; AI issues</Link></div>
         <h1 style={{ marginTop: 6 }}>{s.title}</h1>
         <div className="page-sub" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <span className="muted">Issue #{s.id}</span>
@@ -68,6 +82,11 @@ export default function FrictionIssue() {
             <button className="btn" disabled={saving} onClick={() => save({ status_note: note })}>Save note</button>
             {msg && <span className="small muted">{msg}</span>}
           </div>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10, flexWrap: "wrap" }}>
+            <span className="small muted">Merge another issue into this one:</span>
+            <input type="text" inputMode="numeric" placeholder="Issue #" value={mergeId} onChange={(e) => setMergeId(e.target.value)} style={{ width: 90 }} />
+            <button className="btn" disabled={saving || !mergeId} onClick={merge}>Merge into this</button>
+          </div>
           {s.status_at && <div className="muted small" style={{ marginTop: 6 }}>
             {STATUS_LABEL[s.status]} since {fmtIST(s.status_at)}{s.status_by ? ` by ${s.status_by}` : ""}.
             {s.status === "fixed" && " If it shows up again after this date, it returns to the priority list marked “Back after fix”."}
@@ -86,7 +105,7 @@ export default function FrictionIssue() {
           { key: "type", label: "Type", render: (r) => TYPE_LABEL[r.type] ?? r.type },
           { key: "what_went_wrong", label: "What went wrong", render: (r) => <span className="small">{r.what_went_wrong}</span> },
           { key: "outcome", label: "Chat ended", render: (r) => <span className="small">{r.outcome}</span> },
-          { key: "open", label: "", render: (r) => <Link to={`/friction/${r.finding_id}`}>Open chat</Link> },
+          { key: "open", label: "", render: (r) => <span className="small"><Link to={`/conversations/${r.session_id}`}>Open chat</Link> · <Link to={`/friction/${r.finding_id}`}>Review</Link></span> },
         ]} />
       </Card>
     </>
