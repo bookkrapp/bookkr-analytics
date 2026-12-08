@@ -21,7 +21,7 @@ from .friction import issues as IS
 from .friction import taxonomy as TX
 from .friction.export import GROUPS, build_example, dataset_items, finetune_candidates, write_export
 from .friction.signals import config as fconfig
-from .ranges import _MONTHS as MONTHS, RangeError
+from .ranges import RangeError
 from .friction.store import all_dicts, as_dict, conn, load_export_file, now_iso
 
 router = APIRouter(prefix="/api/friction")
@@ -383,8 +383,9 @@ def _range_report(range_: str | None, frm: str | None, to: str | None, journey: 
                   compare: str | None = None) -> dict:
     try:
         today = today_ist()
-        start, end = IS.range_days(range_, frm, to, today, compare)
-        rep = IS.range_report(start, end, journey, group, prev=IS.range_prev(range_, frm, to, today, compare))
+        r = IS.range_at(range_, frm, to, today, compare)
+        start, end = IS.range_days(range_, frm, to, today)
+        rep = IS.range_report(start, end, journey, group, prev=IS.range_prev(r))
     except RangeError as e:
         raise HTTPException(400, str(e))
     except ValueError as e:
@@ -397,8 +398,7 @@ def _range_report(range_: str | None, frm: str | None, to: str | None, journey: 
     rep["last_run"] = {"at": last["finished_at"], "day": last["day"]} if last else None
     key = _range_brief_key(range_, frm, to, today_ist())
     rep["brief"] = IS.latest_brief(key[0], key[1].isoformat()) if key else None
-    mode = IS.month_compare(range_, frm, to, compare)
-    rep["compare"] = {"mode": mode, "of": MONTHS[date.fromisoformat(rep["prev_start"]).month - 1]} if mode else None
+    rep["compare"] = {"mode": r.compare, "of": r.prev_month} if r.preset == "month" else None
     rep["group"] = group
     rep["closed"] = closed
     if closed:

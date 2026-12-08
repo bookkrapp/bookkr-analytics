@@ -38,11 +38,14 @@ class Range:
     compare: str = "same"
 
     @property
+    def prev_month(self) -> str:
+        """Short name of the month the previous window starts in ("Nov")."""
+        return _MONTHS[(self.prev_start + IST).month - 1]
+
+    @property
     def reached_of(self) -> str | None:
-        """Short name of last month ("Nov") when comparing this month with the whole of last month, else None."""
-        if self.preset == "month" and self.compare == "full":
-            return _MONTHS[(self.prev_start + IST).month - 1]
-        return None
+        """prev_month when comparing this month with the whole of last month (counts then read "62% of Nov"), else None."""
+        return self.prev_month if self.preset == "month" and self.compare == "full" else None
 
 
 def ist_day(column: str) -> str:
@@ -133,8 +136,9 @@ def parse_range(range_: str | None, frm: str | None, to: str | None, now: dateti
                  _label(start, end), _label(prev_start, prev_end), compare)
 
 
-def change(value, prev) -> str | None:
-    """`+20%`, `−8%` (U+2212), `0%`, `new` when prev is 0, or None."""
+def _against(value, prev):
+    """`(value, prev)` as floats to compare, or the answer without a comparison: None when either is missing or not
+    finite or both are 0, `new` when only prev is 0."""
     if not _is_number(value) or not _is_number(prev):
         return None
     value, prev = float(value), float(prev)
@@ -142,6 +146,15 @@ def change(value, prev) -> str | None:
         return None
     if prev == 0:
         return None if value == 0 else "new"
+    return value, prev
+
+
+def change(value, prev) -> str | None:
+    """`+20%`, `−8%` (U+2212), `0%`, `new` when prev is 0, or None."""
+    pair = _against(value, prev)
+    if not isinstance(pair, tuple):
+        return pair
+    value, prev = pair
     pct = math.floor((value - prev) / prev * 100 + 0.5)  # JavaScript's Math.round
     if pct == 0:
         return "0%"
@@ -157,36 +170,30 @@ _RATE_KEY = re.compile(r"(^|_)(pct|avg|rate|share|ratio|average|median)($|_)|per
 
 def _reached(value, prev, of: str) -> str | None:
     """`62% of Nov` for a count or amount; `new` when last month was 0; None when both are 0."""
-    if not _is_number(value) or not _is_number(prev):
-        return None
-    value, prev = float(value), float(prev)
-    if not (math.isfinite(value) and math.isfinite(prev)):
-        return None
-    if prev == 0:
-        return None if value == 0 else "new"
+    pair = _against(value, prev)
+    if not isinstance(pair, tuple):
+        return pair
+    value, prev = pair
     return f"{math.floor(value / prev * 100 + 0.5)}% of {of}"
 
 
-def compare_numbers(cur: dict, prev: dict | None, reached_of: str | None = None, _path: tuple = ()) -> dict:
+def compare_numbers(cur: dict, prev: dict | None, reached_of: str | None = None, _rate: bool = False) -> dict:
     """Same shape as `cur`, each leaf turned into {value, prev, change}.
 
     A section that failed (None where the previous period has a dict) stays None. With `reached_of` ("Nov"), counts
-    and amounts say how much of that month was reached; rates and averages (a key on the path matching _RATE_KEY)
+    and amounts say how much of that month was reached; rates and averages (the key or a parent's matches _RATE_KEY)
     keep the usual change.
     """
     out = {}
     for key, value in cur.items():
         before = prev.get(key) if isinstance(prev, dict) else None
-        path = (*_path, key)
+        rate = _rate or bool(_RATE_KEY.search(str(key)))
         if isinstance(value, dict):
-            out[key] = compare_numbers(value, before if isinstance(before, dict) else None, reached_of, path)
+            out[key] = compare_numbers(value, before if isinstance(before, dict) else None, reached_of, rate)
         elif value is None and isinstance(before, dict):
             out[key] = None
         else:
             before = before if _is_number(before) else None
-            if reached_of and not any(_RATE_KEY.search(str(k)) for k in path):
-                ch = _reached(value, before, reached_of)
-            else:
-                ch = change(value, before)
+            ch = _reached(value, before, reached_of) if reached_of and not rate else change(value, before)
             out[key] = {"value": value, "prev": before, "change": ch}
     return out

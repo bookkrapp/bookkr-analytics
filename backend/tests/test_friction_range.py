@@ -217,7 +217,8 @@ def test_endpoint_bad_range_is_400(monkeypatch, fake):
 
 
 def test_month_previous_window_same_and_full():
-    f = IS.range_prev
+    def f(*a):
+        return IS.range_prev(IS.range_at(*a))
     assert f("month", None, None, date(2026, 12, 9)) == (date(2026, 11, 1), date(2026, 11, 9))
     assert f("month", None, None, date(2026, 12, 9), "same") == (date(2026, 11, 1), date(2026, 11, 9))
     assert f("month", None, None, date(2026, 12, 9), "full") == (date(2026, 11, 1), date(2026, 11, 30))
@@ -226,7 +227,7 @@ def test_month_previous_window_same_and_full():
     assert f("7d", None, None, TODAY, "full") is None
     assert f(None, "2026-11-01", "2026-11-05", TODAY, "full") is None
     with pytest.raises(RangeError, match="Unknown comparison"):
-        IS.range_days("month", None, None, TODAY, "half")
+        IS.range_at("month", None, None, TODAY, "half")
 
 
 def test_endpoint_compare_block_and_previous_window(monkeypatch, fake):

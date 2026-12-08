@@ -15,14 +15,19 @@ const isPreset = (v: unknown): v is Preset => PRESETS.some((p) => p.key === v);
 
 export type Compare = "same" | "full";
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
 /** IST now as {day of month, last month's short name, days in last month}. */
 function istMonthInfo() {
   const ist = new Date(Date.now() + 5.5 * 3600_000);
   const y = ist.getUTCFullYear(), m = ist.getUTCMonth();
-  const last = new Date(Date.UTC(y, m - 1, 1));
-  const daysLast = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  return { day: ist.getUTCDate(), daysLast, mon: last.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" }) };
+  return { day: ist.getUTCDate(), daysLast: new Date(Date.UTC(y, m, 0)).getUTCDate(), mon: MONTHS[(m + 11) % 12] };
 }
+
+const compareIn = (search: string): Compare | null => {
+  const c = new URLSearchParams(search).get("compare");
+  return c === null ? null : c === "full" ? "full" : "same";
+};
 
 /** "32% of Nov" is shown as it is; any other change gets the comparison text after it. */
 export function chgText(change: string, vsLabel: string): string {
@@ -98,8 +103,7 @@ export function FiltersProvider({ children }: { children: ReactNode }) {
     return fromSearch(window.location.search)?.custom ?? c;
   });
   const [compare, setCompareState] = useState<Compare>(() => {
-    const c = new URLSearchParams(window.location.search).get("compare");
-    return c === "full" || (c === null && load<unknown>("ba.compare", "same") === "full") ? "full" : "same";
+    return compareIn(window.location.search) ?? (load<unknown>("ba.compare", "same") === "full" ? "full" : "same");
   });
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -120,7 +124,7 @@ export function FiltersProvider({ children }: { children: ReactNode }) {
       navigate({ pathname: loc.pathname, search: withRange(loc.search, preset, custom, compare) }, { replace: true });
       return;
     }
-    const uc: Compare = new URLSearchParams(loc.search).get("compare") === "full" ? "full" : "same";
+    const uc = compareIn(loc.search) ?? "same";
     if (uc !== compare) setCompareState(uc);
     if (u.preset !== preset) setPresetState(u.preset);
     if (u.custom && (u.custom.from !== custom.from || u.custom.to !== custom.to)) setCustomState(u.custom);

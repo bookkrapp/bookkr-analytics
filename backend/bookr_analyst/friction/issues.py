@@ -363,12 +363,16 @@ def group_filter(group: str | None, alias: str = "i") -> str:
     return f"AND {alias}.bucket IN ({', '.join(repr(b) for b in GROUP_BUCKETS[group])})"
 
 
-def range_days(range_: str | None, frm: str | None, to: str | None, today: date,
-               compare: str | None = None) -> tuple[date, date]:
-    """IST days a top-bar range covers (7d = today-6..today). Raises ranges.RangeError on a bad range, one over 92 days
-    or an unknown `compare`."""
+def range_at(range_: str | None, frm: str | None, to: str | None, today: date, compare: str | None = None):
+    """ranges.parse_range at noon IST of `today`: the dashboards' own range, so the windows can't drift apart. Raises
+    ranges.RangeError on a bad range, one over 92 days or an unknown `compare`."""
     from ..ranges import IST, parse_range
-    parse_range(range_, frm, to, datetime(today.year, today.month, today.day, 12) - IST, compare)   # validation only
+    return parse_range(range_, frm, to, datetime(today.year, today.month, today.day, 12) - IST, compare)
+
+
+def range_days(range_: str | None, frm: str | None, to: str | None, today: date) -> tuple[date, date]:
+    """IST days a top-bar range covers (7d = today-6..today). Raises ranges.RangeError on a bad range or one over 92 days."""
+    range_at(range_, frm, to, today)   # validation only
     if frm is not None or to is not None:
         return date.fromisoformat(frm), date.fromisoformat(to)
     preset = range_ or "today"
@@ -383,23 +387,14 @@ def range_days(range_: str | None, frm: str | None, to: str | None, today: date,
     return today.replace(day=1), today
 
 
-def month_compare(range_: str | None, frm: str | None, to: str | None, compare: str | None) -> str | None:
-    """"same" or "full" when the range is the month preset, else None (`compare` means nothing for other ranges)."""
-    if frm is not None or to is not None or (range_ or "today") != "month":
+def range_prev(r) -> tuple[date, date] | None:
+    """The month preset's previous IST days, from a range_at Range: at noon, "same" ends on today's day number of last
+    month (capped at its last day) and "full" is all of it. None for any other range: range_report keeps the window of
+    the same length right before it."""
+    from ..ranges import IST
+    if r.preset != "month":
         return None
-    return compare or "same"
-
-
-def range_prev(range_: str | None, frm: str | None, to: str | None, today: date,
-               compare: str | None = None) -> tuple[date, date] | None:
-    """The previous window of the month preset: last month's same days (1st to today's day number, capped at its last
-    day) or all of last month. None for any other range, which keeps the window of the same length right before it."""
-    mode = month_compare(range_, frm, to, compare)
-    if mode is None:
-        return None
-    last_end = today.replace(day=1) - timedelta(days=1)
-    last_start = last_end.replace(day=1)
-    return last_start, last_end if mode == "full" else min(last_start.replace(day=min(today.day, last_end.day)), last_end)
+    return (r.prev_start + IST).date(), (r.prev_end - timedelta(microseconds=1) + IST).date()
 
 
 def coverage(start: date, end: date, analysed_days) -> dict:
