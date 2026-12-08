@@ -48,7 +48,7 @@ export default function Users() {
         <Kpi label="Active users" info="u_active" value={fmtNum(k.active_users)} cur={k.active_users} prev={p.active_users} />
         <Kpi label="New users" info="u_new" value={fmtNum(k.new_users)} cur={k.new_users} prev={p.new_users} />
         <Kpi label="Returning users" info="u_returning" value={fmtNum(k.returning_users)} cur={k.returning_users} prev={p.returning_users} />
-        <Kpi label="Returning share" info="u_returning_pct" value={`${k.returning_pct}%`} cur={k.returning_pct} prev={p.returning_pct} />
+        <Kpi label="Returning share" info="u_returning_pct" value={`${k.returning_pct}%`} cur={k.returning_pct} prev={p.returning_pct} rate />
         <Kpi label="Used on 2+ days" info="u_repeat" value={fmtNum(k.repeat_in_period)}
              sub={k.active_users ? `${Math.round((100 * k.repeat_in_period) / k.active_users)}% of active users` : undefined} />
         <Kpi label="Sessions per user" info="u_sessions_per_user" value={x.avg_sessions_per_user ?? "—"} />

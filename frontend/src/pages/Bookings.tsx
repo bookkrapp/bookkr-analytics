@@ -5,7 +5,7 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { isFor, useApi } from "../api";
 import { Card, ErrorBox, Loading, Pager, Table, TimeLines } from "../components";
 import type { Cmp } from "../components";
-import { useFilters } from "../filters";
+import { chgText, useFilters } from "../filters";
 import { fmtINR, fmtINRShort, fmtIST, fmtNum, humanize } from "../format";
 import { PageHeader, useSub } from "../nav";
 import { Chips } from "./bookingsShared";
@@ -45,8 +45,9 @@ export default function Bookings() {
 }
 
 function Pair({ name, f, h, fmt, sub }: { name: string; f: Cmp; h: Cmp | null; fmt: (v: any) => ReactNode; sub?: boolean }) {
+  const { vsLabel } = useFilters();
   const cell = (c: Cmp) => c == null || c.value == null ? "—" : fmt(c.value);
-  const chg = (c: Cmp) => (c?.change ? <span className="chg">{c.change} vs previous</span> : null);
+  const chg = (c: Cmp) => (c?.change ? <span className="chg">{chgText(c.change, vsLabel)}</span> : null);
   return (
     <>
       <div>{name}</div>
