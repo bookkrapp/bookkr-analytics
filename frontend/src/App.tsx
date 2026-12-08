@@ -18,6 +18,8 @@ import Quality from "./pages/Quality";
 import Tracker from "./pages/Tracker";
 import Home from "./pages/Home";
 import TechAI from "./pages/TechAI";
+import Bookings from "./pages/Bookings";
+import Chat from "./pages/Chat";
 
 const MAX_CUSTOM_DAYS = 92;
 /** Today's date in IST (a fixed +05:30), as YYYY-MM-DD. */
@@ -123,9 +125,9 @@ function FrictionOrReview() {
 const isOldPath = (p: string) => NAV.some((s) => s.path !== "/friction" && (p === s.path || p.startsWith(s.path + "/")));
 /** Not shown in the menu: unused (spec §14). Their addresses still open. */
 const MENU_HIDDEN = new Set(["/ask", "/tracker", "/friction"]);
-const SUB_HIDDEN = new Set(["/ops/outcomes"]);
+const SUB_HIDDEN = new Set(["/ops/outcomes", "/overview/bookings", "/overview/demand", "/ops/payments"]);
 /** Pages with their own period picker, or no period at all: the range bar at the top would do nothing there. */
-const noRangeBar = (p: string) => p.startsWith("/friction") || /^\/conversations\/[^/]+/.test(p);
+const noRangeBar = (p: string) => p.startsWith("/friction") || /^\/conversations\/[^/]+/.test(p) || /^\/chats\/[^/]+/.test(p);
 
 type Auth = { state: "checking" | "login" | "app" | "error"; login: boolean };
 
@@ -228,6 +230,9 @@ function Shell({ login, onLogout }: { login: boolean; onLogout: () => void }) {
           <Routes>
             <Route path="/" element={toHome} />
             <Route path="/home" element={<Home />} />
+            <Route path="/bookings" element={<Navigate to={{ pathname: "/bookings/bookings", search: loc.search }} replace />} />
+            <Route path="/bookings/:sub" element={<Bookings />} />
+            <Route path="/chats/:id" element={<Chat />} />
             <Route path="/tech" element={<Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />} />
             <Route path="/tech/:sub" element={<TechAI />} />
             <Route path="/friction" element={<Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />} />

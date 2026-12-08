@@ -79,6 +79,13 @@ export const NAV: Section[] = [
 export const NAV_NEW: Section[] = [
   { path: "/home", label: "Home", icon: "🏠", subs: [] },
   {
+    path: "/bookings", label: "Bookings", icon: "🎫", subs: [
+      { key: "bookings", label: "Bookings", icon: "🎫", question: "How many flights and hotels were booked, for how much, and which bookings are they?", applies: { date: true } },
+      { key: "payments", label: "Payments", icon: "💳", question: "How many payment attempts succeeded, which methods and reasons fail, and what was refunded?", applies: { date: true } },
+      { key: "demand", label: "Demand", icon: "🔎", question: "What do people search for, and which routes, airlines and cities do they actually book?", applies: { date: true } },
+    ],
+  },
+  {
     path: "/tech", label: "Tech & AI issues", icon: "🛠️", subs: [
       { key: "technical", label: "Technical", icon: "⚙️", question: "Which technical problems hurt users most, and what should engineering fix first?", applies: { date: true } },
       { key: "ai", label: "AI", icon: "🤖", question: "Where did the AI misread or mishandle chats, and what should change in prompts and training data?", applies: { date: true } },

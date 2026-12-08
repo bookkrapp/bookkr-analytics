@@ -1,4 +1,5 @@
 // Home: the live board. Bookings, sign-ups and tickets follow the range picker; "now" numbers ignore it.
+import { useLocation, useNavigate } from "react-router-dom";
 import { useApi } from "../api";
 import { Card, ErrorBox, KpiC, Loading, TimeLines } from "../components";
 import type { Cmp } from "../components";
@@ -19,6 +20,8 @@ const isFor = (range: any, want: Record<string, string | number>) =>
 
 export default function Home() {
   const { rangeParams } = useFilters();
+  const nav = useNavigate();
+  const { search } = useLocation();
   const { data, error, loading } = useApi("/api/home", {}, { pollMs: 60000 });
   // slow-ish and cached server-side; its own request so it never holds up the rest of Home
   const svc = useApi("/api/services", {}, { useDays: false, pollMs: 60000 });
@@ -42,7 +45,10 @@ export default function Home() {
   const bookingTile = (label: string, kind: "flights" | "hotels") => {
     const b = bookings?.[kind];
     if (!b) return broken(label, "bookings");
-    return <KpiC key={label} label={label} n={b.confirmed} fmt={fmtNum} sub={`GBV ${fmtINR(b.gbv?.value)}`} />;
+    const q = new URLSearchParams(search);
+    q.set("product", kind);
+    return <KpiC key={label} label={label} n={b.confirmed} fmt={fmtNum} sub={`GBV ${fmtINR(b.gbv?.value)}`}
+      onClick={() => nav(`/bookings/bookings?${q}`)} />;
   };
   const signupSub = () => {
     if (errors.signup_methods || !signups.email) return "Breakdown couldn't be read";
