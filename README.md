@@ -1,7 +1,7 @@
 # Bookr Analyst
 
 Internal analytics platform for Bookkr.
-- **Dashboards:** Overview, Funnel, Booking & payment ops, Users & retention, Conversations (explorer). Every KPI has an ⓘ button that explains it.
+- **Pages (live from Bookkr's production database):** Home, Bookings (list, booking detail with its chat, Payments, Demand), Users (sign-ups & sources, activity & retention, wallet & referrals), Funnel, Groups, Support, Conversations, and Tech & AI issues (Technical and AI from the Friction Finder, Ratings & errors, Services). Every page follows the date range at the top.
 - **Friction Finder:** finds chats where users had to repeat or correct themselves. The team reviews each one, and agreed items are exported as a RAG / few-shot dataset for Bookkr's intent extraction.
 
 **Start every working session with [TRACKER.md](TRACKER.md)**: team rules (e.g. mandatory fields) and the inputs we're waiting on.
@@ -54,16 +54,16 @@ Neon (source)  ──read-only, one REPEATABLE READ snapshot──►  sync.py
 | PII masking | `backend/bookr_analyst/masking.py` |
 | Extract + swap-in | `backend/bookr_analyst/sync.py` |
 | Derived tables & metric definitions | `backend/bookr_analyst/transform.py` |
-| API endpoints | `backend/bookr_analyst/api.py` (`/api/overview`, `/api/ops`, `/api/sessions`, `/api/sessions/{id}`, `/api/meta`, `POST /api/sync`); `home_api.py` (`/api/home`, live); `funnel_api.py` (`/api/funnel`, `/api/funnel/part`, `/api/funnel/stage`, `/api/funnel/checkout`, live); `auth.py` (`POST /api/auth/login`, `POST /api/auth/logout`, `/api/auth/me`) |
+| API endpoints | `backend/bookr_analyst/api.py` (synced copy: `/api/overview`, `/api/ops`, `/api/sessions`, `/api/sessions/{id}`, `/api/meta`, `POST /api/sync`); live: `home_api.py` (`/api/home`), `bookings_api.py` (`/api/bookings`, `/list`, `/payments`, `/payments/list`, `/demand`, `/flights/{id}`, `/hotels/{id}`), `chats_api.py` (`/api/chats`, `/api/chats/{id}`), `users_api.py` (`/api/users/signups`, `/activity`, `/wallet`), `groups_api.py` (`/api/groups`, `/api/groups/{id}`), `support_api.py` (`/api/support`), `quality_api.py` (`/api/quality/live`), `diag_api.py` (`/api/live-check`); `funnel_api.py` (`/api/funnel`, `/api/funnel/part`, `/api/funnel/stage`, `/api/funnel/checkout`, live); `auth.py` (`POST /api/auth/login`, `POST /api/auth/logout`, `/api/auth/me`) |
 | UI pages | `frontend/src/pages/*.tsx` |
 
 ### Live data and login
-- **Home reads live.** `GET /api/home` (`home_api.py`, `readers/*`) queries Bookkr's production database through `SOURCE_DATABASE_URL` (`live.py`), not the synced copy. Every read runs in a read-only transaction with an 8 s statement timeout, is rolled back, and uses at most 3 connections. It never selects emails, phones or names; `User.email` is only tested in `WHERE`/`FILTER`.
+- **Every page except the Friction Finder reads live.** The `*_api.py` endpoints (`readers/*`) query Bookkr's production database through `SOURCE_DATABASE_URL` (`live.py`), not the synced copy. Every read runs in a read-only transaction with an 8 s statement timeout, is rolled back, and uses at most 3 connections. It never selects emails, phones or names; `User.email` is only tested in `WHERE`/`FILTER`.
 - **Cache:** results are cached for 20 s per endpoint and range, so the page can lag production by up to 20 s. A section that cannot be read blanks only its own tile, with the reason; the rest of Home still loads. If the live connections are all busy the API answers 503 after 10 s.
 - **Range** (in the URL): `today` (default), `yesterday`, `7d`, `30d`, `month`, or a custom `from`/`to` (IST dates, `YYYY-MM-DD`) of at most **92 days**, ending no later than today. Days are IST; each tile is compared with the previous period of the same length.
 - **Excluded accounts** are the union of `OPS_EXCLUDED_EMAILS` (comma-separated emails, resolved to user ids on the server), `INTERNAL_USER_IDS` and `INTERNAL_EMAIL_DOMAINS`. They are left out of every live number. Set `OPS_EXCLUDED_EMAILS` on Render before deploying, or team traffic counts as customers.
 - **Login:** the Bookkr admin login, checked through `BACKEND_URL`. With `BACKEND_URL` unset on a laptop there is no login; on Render (`RENDER` set) the app will not start without it. If Bookkr's backend is down at sign-in the page says it could not reach Bookkr; people already signed in stay signed in.
-- **Old pages** (Overview, Ops, Users, Conversations, Friction Finder, Ask) still read the synced copy and sit under "Old pages" in the menu. Refresh data, the start-up sync and the Friction scheduler exist for them only.
+- **Synced-copy pages** are out of the menu. An old address opens its live replacement (e.g. `/ops/payments` → Bookings › Payments). Ops › Outcomes, Quality › Operations (hotel catalogue sync), Ask, the Feature tracker and the Friction Finder's Patterns, Review queue and Rules still open by address (the last three are linked from Tech & AI issues). Refresh data, the start-up sync and the Friction run use the synced copy.
 
 ### Safety & privacy
 - The sync opens the source connection with `read_only = True` and a `statement_timeout`, so it cannot write. **Still, `.env` currently uses the `neondb_owner` login.** Create the read-only role in [sql/create_readonly_role.sql](sql/create_readonly_role.sql) and swap the connection string. Also reset the owner password, because it was shared in chat.
