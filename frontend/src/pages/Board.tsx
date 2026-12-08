@@ -66,7 +66,16 @@ export default function Board() {
     setSelected((s) => (s.size && [...s].some((i) => !here.has(i)) ? new Set([...s].filter((i) => here.has(i))) : s));
   }, [data]);
 
-  const done = async (p: Promise<boolean>) => { if (await p) { setSelected(new Set()); setConfirmClear(false); setReload((n) => n + 1); } };
+  // `only`: a single-card action drops just that id from the selection; bulk actions clear it
+  const done = async (p: Promise<boolean>, only?: number[]) => {
+    if (await p) { setSelected((s) => (only ? new Set([...s].filter((i) => !only.includes(i))) : new Set())); setConfirmClear(false); setReload((n) => n + 1); }
+  };
+  // a regression card sits in To do but is stored as fixed: compare against the stored status
+  const moveOne = (c: any, st: string) => (c.status === st ? Promise.resolve(false) : act.setStatus([c.id], st));
+  const clearFixed = async (all: number[]) => {
+    for (let i = 0; i < all.length; i += 500) { if (!(await act.remove(all.slice(i, i + 500)))) { setReload((n) => n + 1); return; } }
+    setSelected(new Set()); setConfirmClear(false); setReload((n) => n + 1);
+  };
   const toggle = (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   if (!data) return <>{header}{loadErr ? <ErrorBox error={loadErr} /> : <Loading />}</>;
@@ -79,11 +88,11 @@ export default function Board() {
         <div className="chips">
           {GROUPS.map(([k, l]) => (
             <button key={k} className={`chip-btn${group === k ? " on" : ""}`}
-                    onClick={() => { setSelected(new Set()); setSp(k ? { group: k } : {}); }}>{l}</button>
+                    onClick={() => { setSelected(new Set()); setConfirmClear(false); setSp(k ? { group: k } : {}); }}>{l}</button>
           ))}
         </div>
         <span className="small">
-          <Link to="/board/removed">Removed ({fmtNum(data.removed)})</Link>
+          <Link to={group ? `/board/removed?group=${group}` : "/board/removed"}>Removed ({fmtNum(data.removed)})</Link>
         </span>
       </div>
       {loadErr && <div className="down small" style={{ marginBottom: 8 }}>{loadErr}</div>}
@@ -98,19 +107,20 @@ export default function Board() {
                      onDrop={(e) => {
                        e.preventDefault(); setOver(null);
                        const id = Number(e.dataTransfer.getData("text/plain"));
-                       if (id && !cards.some((c) => c.id === id)) done(act.setStatus([id], key));
+                       const card = COLUMNS.flatMap(([k]) => data.columns[k] ?? []).find((c: any) => c.id === id);
+                       if (card) done(moveOne(card, key), [id]);
                      }}>
               <div className="board-col-head">
                 <h3>{label} <span className="muted small">{cards.length}</span></h3>
                 {key === "fixed" && fixed.length > 0 && (confirmClear ? (
                   <span className="small">Remove all {fixed.length} fixed cards?{" "}
-                    <button className="btn" disabled={act.busy} onClick={() => done(act.remove(fixed.map((c) => c.id)))}>Yes</button>{" "}
+                    <button className="btn" disabled={act.busy} onClick={() => clearFixed(fixed.map((c) => c.id))}>Yes</button>{" "}
                     <button className="btn" onClick={() => setConfirmClear(false)}>No</button></span>
                 ) : <button className="btn" onClick={() => setConfirmClear(true)}>Clear Fixed</button>)}
               </div>
               {cards.length ? cards.map((c) => (
-                <BoardCard key={c.id} c={{ ...c, status: key }} selected={selected.has(c.id)} onToggle={() => toggle(c.id)}
-                           busy={act.busy} onMove={(st) => done(act.setStatus([c.id], st))} />
+                <BoardCard key={c.id} c={{ ...c, status: c.status ?? key }} selected={selected.has(c.id)} onToggle={() => toggle(c.id)}
+                           busy={act.busy} onMove={(st) => done(moveOne(c, st), [c.id])} />
               )) : <div className="board-empty muted small">{key === "todo" ? "Nothing here. Add issues from the Technical or AI tab." : "Nothing here."}</div>}
             </section>
           );
