@@ -358,16 +358,18 @@ def list_periods():
     return {**IS.periods(), "grouping": IS.state()}
 
 
-def _range_brief_key(preset: str | None, frm, to, start: date, end: date) -> tuple[str, date] | None:
-    """The (period, start) of the brief the daily run writes, when the range is exactly that period."""
+def _range_brief_key(preset: str | None, frm, to, today: date) -> tuple[str, date] | None:
+    """The (period, start) of the brief the daily run writes for this range. The run analyses yesterday and anchors
+    its last7 on that day, so the 7d range reads the last7 brief that starts at yesterday - 6. Today has none."""
     if frm is not None or to is not None:
         return None
-    if preset in ("today", "yesterday"):
-        return "day", start
+    yesterday = today - timedelta(days=1)
+    if preset == "yesterday":
+        return "day", yesterday
     if preset == "7d":
-        return "last7", start
+        return "last7", yesterday - timedelta(days=6)
     if preset == "month":
-        return "month", start
+        return "month", today.replace(day=1)
     return None
 
 
@@ -381,13 +383,11 @@ def _range_report(range_: str | None, frm: str | None, to: str | None, journey: 
         raise HTTPException(400, str(e))
     s, e = start.isoformat(), end.isoformat()
     with conn() as c:
-        analysed = [r["day"] for r in c.execute("""SELECT DISTINCT day FROM runs WHERE status = 'done' AND mode = 'llm'
-                                                   AND day BETWEEN ? AND ?""", (s, e)).fetchall()]
         last = as_dict(c.execute("""SELECT finished_at, day FROM runs WHERE status = 'done' AND finished_at IS NOT NULL
                                     ORDER BY id DESC LIMIT 1""").fetchone())
-    rep["coverage"] = {**rep["coverage"], **IS.coverage(start, end, analysed)}
+    rep["coverage"] = {**rep["coverage"], **IS.coverage(start, end, rep["coverage"]["llm_days"])}
     rep["last_run"] = {"at": last["finished_at"], "day": last["day"]} if last else None
-    key = _range_brief_key(range_, frm, to, start, end)
+    key = _range_brief_key(range_, frm, to, today_ist())
     rep["brief"] = IS.latest_brief(key[0], key[1].isoformat()) if key else None
     rep["group"] = group
     rep["closed"] = closed

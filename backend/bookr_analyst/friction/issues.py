@@ -475,6 +475,7 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
         "period": period or "range", "start": s, "end": e, "prev_start": ps, "prev_end": pe,
         "baseline": base, "judged_chats": judged_chats, "read_by_judge": read_by_judge,
         "coverage": {"days": len(runs), "judged_days": sum(r["mode"] == "llm" for r in runs),
+                     "llm_days": sorted(r["day"] for r in runs if r["mode"] == "llm"),
                      "rules_only_days": sorted(r["day"] for r in runs if r["mode"] != "llm"),
                      "unassigned_items": unassigned},
         "issues": active, "closed_but_seen": closed, "gone_quiet": gone[:15],
@@ -541,6 +542,7 @@ def merge_issues(keep: int, drop: int) -> dict | None:
 # ---------------------------------------------------------------------------------------------------------------
 
 def _brief_input(rep: dict) -> dict:
+    # rep["issues"] is open + regressions; Planned/closed issues seen in the period are in rep["closed_but_seen"]
     with conn() as c:
         def samples(iid):
             return [r[0][:260] for r in c.execute("""SELECT what_went_wrong FROM items WHERE issue_id = ? AND verdict <> 'not_friction'

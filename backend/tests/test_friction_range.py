@@ -45,8 +45,6 @@ class FakeConn:
             return Cur(self.stats if params[0] == self.cur_start else self.prev)
         if "FROM issues WHERE id IN" in sql:
             return Cur(self.meta)
-        if "DISTINCT day" in sql:
-            return Cur([{"day": r["day"]} for r in self.runs if r["mode"] == "llm"])
         if "ORDER BY id DESC LIMIT 1" in sql and "finished_at" in sql:
             return Cur([self.last_run] if self.last_run else [])
         if "FROM runs" in sql:
@@ -131,6 +129,26 @@ def test_coverage_lists_missing_days():
     assert cov["note"] == "2 of 3 days analysed"
 
 
+def test_day_whose_latest_run_is_rules_counts_as_missing(fake):
+    # the runs query keeps only the latest done run per day, so an llm run followed by a rules run arrives as rules
+    fake(runs=[{"day": "2026-12-06", "mode": "rules", "sessions_scanned": 5, "sessions_judged": 0, "sessions_flagged": 0},
+               {"day": "2026-12-07", "mode": "llm", "sessions_scanned": 5, "sessions_judged": 2, "sessions_flagged": 1}])
+    rep = IS.range_report(date(2026, 12, 6), TODAY, None, None)
+    cov = IS.coverage(date(2026, 12, 6), TODAY, rep["coverage"]["llm_days"])
+    assert cov["analysed"] == 1 and "2026-12-06" in cov["missing"] and "2026-12-07" not in cov["missing"]
+    assert rep["coverage"]["rules_only_days"] == ["2026-12-06"]
+
+
+def test_brief_key_per_preset():
+    k = friction_api._range_brief_key
+    assert k("today", None, None, TODAY) is None
+    assert k("yesterday", None, None, TODAY) == ("day", date(2026, 12, 7))
+    assert k("7d", None, None, TODAY) == ("last7", date(2026, 12, 1))     # run anchored on yesterday (12-07): 12-01..12-07
+    assert k("month", None, None, TODAY) == ("month", date(2026, 12, 1))
+    assert k("30d", None, None, TODAY) is None
+    assert k(None, "2026-12-01", "2026-12-03", TODAY) is None
+
+
 def test_zero_analysed_days_says_so():
     cov = IS.coverage(date(2026, 12, 2), TODAY, set())
     assert cov["analysed"] == 0 and len(cov["missing"]) == 7
@@ -170,7 +188,7 @@ def test_endpoint_range_coverage_last_run_brief(monkeypatch, fake):
     assert (b["start"], b["end"]) == ("2026-12-02", "2026-12-08")
     assert b["coverage"]["days"] == 7 and b["coverage"]["analysed"] == 1 and len(b["coverage"]["missing"]) == 6
     assert b["last_run"] == {"at": "2026-12-07T01:30:00", "day": "2026-12-06"}
-    assert b["brief"] == {"period": "last7", "start": "2026-12-02"}
+    assert b["brief"] == {"period": "last7", "start": "2026-12-01"}
     assert [i["id"] for i in b["issues"]] == [1]
     closed = c.get("/api/friction/report?range=7d&closed=1").json()
     assert [i["id"] for i in closed["issues"]] == [2] and closed["issues"][0]["status_label"] == "Planned"
