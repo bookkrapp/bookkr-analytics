@@ -147,11 +147,33 @@ def test_comment_is_masked_and_rating_share_rounded():
     assert quality.read_rating_numbers(con, START, END, EX)["down_pct"] == 33.3
 
 
-def test_path_normalisation_regex():
-    """The SQL regex, applied in Python with the same pattern (no lookahead differences for these inputs)."""
-    pat = re.compile(r"/([0-9a-fA-F-]{32,}|[A-Za-z0-9]{16,}|[0-9]+)(?=/|$)")
-    sub = lambda p: pat.sub("/:id", p.split("?")[0])
-    assert sub("/api/flights/cmabcdefghijklmnopqrstuv/pay") == "/api/flights/:id/pay"
-    assert sub("/api/users/12") == "/api/users/:id"
-    assert sub("/api/x/550e8400-e29b-41d4-a716-446655440000?a=1") == "/api/x/:id"
-    assert sub("/api/chat/stream") == "/api/chat/stream"
+def test_comment_cut_cannot_split_an_email():
+    text = "x" * 290 + " person@example.com tail"
+    con = FakeCon(lambda sql: (["at", "comment", "chat_session_id"], [("t", text, "c1")]))
+    out = quality.read_latest_down(con, START, END, EX)[0]["comment"]
+    assert "person" not in out and "example" not in out and "[email]" in out
+    assert all("left(" not in sql for sql, _ in con.sent)
+
+
+@pytest.mark.parametrize("raw,want", [
+    ("/v1/users/abc@x.com", "/v1/users/:id"),
+    ("/verify/ab12-cd34_ef56", "/verify/:id"),
+    ("/api/flights/cm3x9k2lq0001abcd8e7f6g5h/pay", "/api/flights/:id/pay"),
+    ("/api/x/550e8400-e29b-41d4-a716-446655440000", "/api/x/:id"),
+    ("/api/users/12", "/api/users/:id"),
+    ("/v2/chat/fare-rule", "/v2/chat/fare-rule"),
+    ("/v1/abcdefghijklmnopqrstuvwxyz", "/v1/abcdefghijklmnopqrstuvwxyz"),
+    ("/v1/notifications?a=b@c.com", "/v1/notifications"),
+    ("/v1/notifications#frag@x.com", "/v1/notifications"),
+    ("", "—"), (None, "—"),
+])
+def test_normalise_path(raw, want):
+    assert quality.normalise_path(raw) == want
+
+
+def test_endpoints_reaggregate_and_latest_errors_normalise():
+    rows = [("/a/abc@x.com", 2), ("/a/def@y.com", 3), ("/b", 4)]
+    con = FakeCon(lambda sql: (["path", "n"], rows))
+    assert quality.read_errors_by_endpoint(con, START, END, EX) == [{"path": "/a/:id", "n": 5}, {"path": "/b", "n": 4}]
+    con = FakeCon(lambda sql: (["at", "path", "status"], [("t", "/u/a@b.com", "500")]))
+    assert quality.read_latest_errors(con, START, END, EX)[0]["path"] == "/u/:id"

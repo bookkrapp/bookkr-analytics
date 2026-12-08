@@ -1,5 +1,8 @@
 """Ratings and server errors (spec §5.12). Ratings: AssistantMessageFeedback. Errors: AnalyticsEvent `server_error`,
 read only as `properties->>'path'`, `properties->>'status'` and `eventAt`; ids in a path become `:id`."""
+import re
+from collections import Counter
+
 from .. import db, live
 from ..masking import mask_text
 from ..ranges import ist_day
@@ -12,6 +15,20 @@ COMMENT_MAX = 300
 
 # `/flights/cmabc…/x`, `/users/12`, `/a/550e8400-e29b-…`, any segment of 16+ letters or digits: one `/:id`
 _ID = "'/([0-9a-fA-F-]{32,}|[A-Za-z0-9]{16,}|[0-9]+)(?=/|$)'"
+_KEEP = re.compile(r"^(?:[a-z][a-z-]{0,39}|v\d{1,3})$")
+RAW_PATHS = 2000
+
+
+def normalise_path(path: str | None) -> str:
+    """Keeps only plain route words (`^[a-z][a-z-]{0,39}$`) and versions (`v1`); every other segment (ids, emails,
+    tokens) becomes `:id`. Query string and fragment are dropped; mask_text is a last guard."""
+    path = (path or "").split("?", 1)[0].split("#", 1)[0]
+    if not path:
+        return "—"
+    out = "/".join(seg if not seg or _KEEP.match(seg) else ":id" for seg in path.split("/"))
+    return mask_text(out) or "—"
+
+
 PATH = f"""regexp_replace(split_part(coalesce(properties->>'path', ''), '?', 1), {_ID}, '/:id', 'g')"""
 # the errors of people we don't count; an event with no user is kept
 ERROR_USER = f"""("userId" IS NULL OR {live.not_excluded('"userId"')})"""
@@ -34,14 +51,14 @@ def read_latest_down(con, start, end, excluded) -> list[dict]:
     """The newest 10 thumbs-down in the window: `[{at, comment (masked, None when empty), chat_session_id}]`."""
     rows = db.rows(
         con,
-        f"""SELECT {utc_iso('"createdAt"')} AS at, left(nullif(trim(comment), ''), {COMMENT_MAX}) AS comment,
+        f"""SELECT {utc_iso('"createdAt"')} AS at, nullif(trim(comment), '') AS comment,
             "chatSessionId" AS chat_session_id
        FROM "AssistantMessageFeedback"
       WHERE NOT "isPositive" AND {live.in_window()} AND {live.not_excluded('"userId"')}
       ORDER BY "createdAt" DESC LIMIT {LATEST_DOWN}""",
         {"start": start, "end": end, "excluded": excluded},
     )
-    return [{"at": r["at"], "comment": mask_text(r["comment"]), "chat_session_id": r["chat_session_id"]} for r in rows]
+    return [{"at": r["at"], "comment": mask_text(r["comment"], COMMENT_MAX), "chat_session_id": r["chat_session_id"]} for r in rows]
 
 
 def read_errors_daily(con, start, end, excluded) -> list[dict]:
@@ -65,14 +82,18 @@ def read_errors_daily(con, start, end, excluded) -> list[dict]:
 
 
 def read_errors_by_endpoint(con, start, end, excluded) -> list[dict]:
-    """The endpoints that failed most: `[{path, n}]`, ids replaced by `:id`."""
+    """The endpoints that failed most: `[{path, n}]`; the SQL collapses obvious ids, normalise_path() the rest."""
     rows = db.rows(
         con,
         f"""SELECT {PATH} AS path, count(*)::int AS n FROM "AnalyticsEvent" WHERE {ERROR_WHERE}
-      GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT {BY_ENDPOINT}""",
+      GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT {RAW_PATHS}""",
         {"start": start, "end": end, "excluded": excluded},
     )
-    return [{"path": r["path"] or "—", "n": r["n"]} for r in rows]
+    totals: Counter = Counter()
+    for r in rows:
+        totals[normalise_path(r["path"])] += r["n"]
+    ranked = sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))[:BY_ENDPOINT]
+    return [{"path": p, "n": n} for p, n in ranked]
 
 
 def read_latest_errors(con, start, end, excluded) -> list[dict]:
@@ -83,4 +104,4 @@ def read_latest_errors(con, start, end, excluded) -> list[dict]:
        FROM "AnalyticsEvent" WHERE {ERROR_WHERE} ORDER BY "eventAt" DESC LIMIT {LATEST_ERRORS}""",
         {"start": start, "end": end, "excluded": excluded},
     )
-    return [{"at": r["at"], "path": r["path"] or "—", "status": r["status"]} for r in rows]
+    return [{"at": r["at"], "path": normalise_path(r["path"]), "status": r["status"]} for r in rows]
