@@ -213,3 +213,31 @@ def test_endpoint_bad_range_is_400(monkeypatch, fake):
     assert c.get("/api/friction/report?from=2026-01-01&to=2026-12-01").status_code == 400
     assert c.get("/api/friction/report?range=forever").status_code == 400
     assert c.get("/api/friction/report?range=7d&group=nope").status_code == 400
+    assert c.get("/api/friction/report?range=month&compare=half").status_code == 400
+
+
+def test_month_previous_window_same_and_full():
+    def f(*a):
+        return IS.range_prev(IS.range_at(*a))
+    assert f("month", None, None, date(2026, 12, 9)) == (date(2026, 11, 1), date(2026, 11, 9))
+    assert f("month", None, None, date(2026, 12, 9), "same") == (date(2026, 11, 1), date(2026, 11, 9))
+    assert f("month", None, None, date(2026, 12, 9), "full") == (date(2026, 11, 1), date(2026, 11, 30))
+    assert f("month", None, None, date(2026, 3, 31)) == (date(2026, 2, 1), date(2026, 2, 28))
+    assert f("month", None, None, date(2026, 1, 15)) == (date(2025, 12, 1), date(2025, 12, 15))
+    assert f("7d", None, None, TODAY, "full") is None
+    assert f(None, "2026-11-01", "2026-11-05", TODAY, "full") is None
+    with pytest.raises(RangeError, match="Unknown comparison"):
+        IS.range_at("month", None, None, TODAY, "half")
+
+
+def test_endpoint_compare_block_and_previous_window(monkeypatch, fake):
+    c, _ = _client(monkeypatch, fake)
+    monkeypatch.setattr(friction_api, "today_ist", lambda: date(2026, 12, 9))
+    same = c.get("/api/friction/report?range=month").json()
+    assert same["compare"] == {"mode": "same", "of": "Nov"}
+    assert (same["prev_start"], same["prev_end"]) == ("2026-11-01", "2026-11-09")
+    full = c.get("/api/friction/report?range=month&compare=full").json()
+    assert full["compare"] == {"mode": "full", "of": "Nov"}
+    assert (full["prev_start"], full["prev_end"]) == ("2026-11-01", "2026-11-30")
+    other = c.get("/api/friction/report?range=7d&compare=full").json()
+    assert other["compare"] is None and other["prev_start"] == "2026-11-26"

@@ -61,7 +61,7 @@ function FrictionTab({ sub }: { sub: Sub }) {
     setPending((h) => new Set([...(h ?? []), ...(only ?? ids)]));
     bumpRefresh();
   };
-  const list = (items: any[], gists = false) => <IssueRows rows={items} gists={gists} selected={sel.selected} onToggle={sel.toggle} busy={act.busy} onAdd={closed ? undefined : (id) => run(act.setStatus([id], "todo"), [id])} />;
+  const list = (items: any[], gists = false) => <IssueRows rows={items} gists={gists} compare={rep.compare} selected={sel.selected} onToggle={sel.toggle} busy={act.busy} onAdd={closed ? undefined : (id) => run(act.setStatus([id], "todo"), [id])} />;
   return (
     <div className={sel.selected.size ? "has-sel" : undefined}>
       {header}

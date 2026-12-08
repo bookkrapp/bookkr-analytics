@@ -15,9 +15,9 @@ router = APIRouter(prefix="/api")
 
 
 @router.get("/support")
-def support(range: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None):
+def support(range: str | None = None, compare: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None):
     now = live_page.utcnow()
-    r = live_page.range_or_400(range, frm, to, now)
+    r = live_page.range_or_400(range, frm, to, now, compare)
 
     def compute():
         errors: dict[str, str] = {}

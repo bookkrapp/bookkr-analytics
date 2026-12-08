@@ -3,7 +3,7 @@ import {
   Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { delta, fmtDate, fmtNum } from "./format";
-import { useFilters } from "./filters";
+import { chgText, useFilters } from "./filters";
 import { apiFetch } from "./api";
 import { G } from "./glossary";
 
@@ -74,6 +74,7 @@ export function Empty({ text = "No data for this period." }: { text?: string }) 
   return <div className="empty">{text}</div>;
 }
 
+/** KPI tile for the synced (older) pages, which compute their own previous period and ignore the month toggle. */
 export function Kpi({ label, value, cur, prev, sub, invert, info }: {
   label: string; value: ReactNode; cur?: number; prev?: number; sub?: ReactNode; invert?: boolean; info?: string;
 }) {
@@ -107,13 +108,14 @@ export function KpiC({ label, n, fmt = (v) => String(v ?? "—"), sub, info, onC
   label: string; n: Cmp; fmt?: (v: any) => ReactNode; sub?: ReactNode; info?: string; onClick?: () => void;
   tone?: "bad" | "warn" | "good";
 }) {
+  const { vsLabel } = useFilters();
   const v = n?.value;
   const body = (
     <>
       <div className="label">{label}{info && <Info k={info} />}</div>
       <div className={`value${tone ? " tone-" + tone : ""}`}>{v === null || v === undefined ? "—" : fmt(v)}</div>
       <div className="sub">
-        {n?.change ? <span className="chg" title={`Previous period: ${n.prev ?? "—"}`}>{n.change} vs previous</span> : null}
+        {n?.change ? <span className="chg" title={`Previous period: ${n.prev ?? "—"}`}>{chgText(n.change, vsLabel)}</span> : null}
         {sub && <span>{n?.change ? " · " : ""}{sub}</span>}
         {!n?.change && !sub && <span>&nbsp;</span>}
       </div>

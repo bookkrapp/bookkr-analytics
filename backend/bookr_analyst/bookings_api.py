@@ -45,9 +45,9 @@ def _numbers(con, start, end, ids) -> dict:
 
 
 @router.get("/bookings")
-def bookings(range: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None):
+def bookings(range: str | None = None, compare: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None):
     now = live_page.utcnow()
-    r = live_page.range_or_400(range, frm, to, now)
+    r = live_page.range_or_400(range, frm, to, now, compare)
 
     def compute():
         errors: dict[str, str] = {}
@@ -64,11 +64,11 @@ def bookings(range: str | None = None, frm: str | None = Query(None, alias="from
 
 
 @router.get("/bookings/list")
-def booking_list(range: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None,
+def booking_list(range: str | None = None, compare: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None,
                  product: ListProduct = "all", status: ListStatus = "confirmed", offset: int = Query(0, ge=0),
                  user: str | None = Query(None, min_length=1, max_length=100)):
     now = live_page.utcnow()
-    r = live_page.range_or_400(range, frm, to, now)
+    r = live_page.range_or_400(range, frm, to, now, compare)
 
     def compute():
         errors: dict[str, str] = {}
@@ -86,9 +86,9 @@ def booking_list(range: str | None = None, frm: str | None = Query(None, alias="
 
 
 @router.get("/bookings/payments")
-def payments(range: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None):
+def payments(range: str | None = None, compare: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None):
     now = live_page.utcnow()
-    r = live_page.range_or_400(range, frm, to, now)
+    r = live_page.range_or_400(range, frm, to, now, compare)
 
     def compute():
         errors: dict[str, str] = {}
@@ -108,11 +108,11 @@ def payments(range: str | None = None, frm: str | None = Query(None, alias="from
 
 
 @router.get("/bookings/payments/list")
-def payment_list(range: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None,
+def payment_list(range: str | None = None, compare: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None,
                  method: PaymentMethod | None = None, status: PaymentStatus | None = None,
                  offset: int = Query(0, ge=0)):
     now = live_page.utcnow()
-    r = live_page.range_or_400(range, frm, to, now)
+    r = live_page.range_or_400(range, frm, to, now, compare)
 
     def compute():
         errors: dict[str, str] = {}
@@ -129,9 +129,9 @@ def payment_list(range: str | None = None, frm: str | None = Query(None, alias="
 
 
 @router.get("/bookings/demand")
-def demand(range: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None):
+def demand(range: str | None = None, compare: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None):
     now = live_page.utcnow()
-    r = live_page.range_or_400(range, frm, to, now)
+    r = live_page.range_or_400(range, frm, to, now, compare)
 
     def compute():
         errors: dict[str, str] = {}

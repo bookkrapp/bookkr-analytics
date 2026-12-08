@@ -54,8 +54,8 @@ def _read_now(now: datetime, ids) -> tuple[dict, dict[str, str]]:
     return out, errors
 
 
-def _compare(cur, prev):
-    return None if cur is None else compare_numbers(cur, prev)
+def _compare(cur, prev, reached_of=None):
+    return None if cur is None else compare_numbers(cur, prev, reached_of)
 
 
 def _compute(r: Range, now: datetime) -> dict:
@@ -80,23 +80,25 @@ def _compute(r: Range, now: datetime) -> dict:
         both = cur["signup_methods"] is not None and prev["signup_methods"] is not None
         if both and prev["signups"] is not None:
             signups = compare_numbers({**cur["signups"], **cur["signup_methods"]},
-                                      {**prev["signups"], **prev["signup_methods"]})
+                                      {**prev["signups"], **prev["signup_methods"]}, r.reached_of)
         else:
             signups = compare_numbers({"accounts": cur["signups"]["accounts"]},
-                                      {"accounts": prev["signups"]["accounts"]} if prev["signups"] else None)
+                                      {"accounts": prev["signups"]["accounts"]} if prev["signups"] else None,
+                                      r.reached_of)
     needs_action = None
     if pnb is not None or stuck is not None:
         needs_action = {"paid_not_booked": pnb, "paid_not_booked_inr": round(sum(p["inr"] for p in pnb or []), 2),
                         "stuck": stuck}
     return {
         "range": {"preset": r.preset, "label": r.label, "previous_label": r.previous_label,
+                  "compare": r.compare,
                   "from": r.key.split(":")[1] if r.preset == "custom" else None,
                   "to": r.key.split(":")[2] if r.preset == "custom" else None},
         "read_at": now.isoformat(timespec="seconds") + "Z",
         "excluded_accounts": len(ids),
-        "bookings": _compare(cur["bookings"], prev["bookings"]),
+        "bookings": _compare(cur["bookings"], prev["bookings"], r.reached_of),
         "signups": signups,
-        "support": _compare(cur["support"], prev["support"]),
+        "support": _compare(cur["support"], prev["support"], r.reached_of),
         "support_now": support_now,
         "needs_action": needs_action,
         "live": None if active is None and users is None else {"active_now": active, "users": users},
@@ -106,10 +108,11 @@ def _compute(r: Range, now: datetime) -> dict:
 
 
 @router.get("/home")
-def home(range: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None):
+def home(range: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None,
+         compare: str | None = None):
     now = utcnow()
     try:
-        r = parse_range(range, frm, to, now)
+        r = parse_range(range, frm, to, now, compare)
     except RangeError as e:
         raise HTTPException(400, str(e)) from None
 

@@ -99,7 +99,7 @@ def test_bookings_compares_windows(env):
     assert env.calls["daily"] == [(R7.start, R7.end, ["u1"])]
     # daily shares one of the two windows' transactions: the page needs two connections, not three
     assert any(env.cons["daily"][0] is c for c in env.cons["products"])
-    assert body["range"] == {"preset": "7d", "label": R7.label, "previous_label": R7.previous_label, "from": None, "to": None}
+    assert body["range"] == {"preset": "7d", "label": R7.label, "previous_label": R7.previous_label, "compare": "same", "from": None, "to": None}
     assert body["read_at"] == "2026-12-07T10:00:00Z"
     assert body["excluded_accounts"] == 1
     assert body["errors"] == {}
@@ -320,7 +320,10 @@ def _no_personal_data(sql):
                          _strip_groups(sql, "EXISTS"))
     assert not re.search(r"\bpnr\b|ticketNumbers", re.sub(r'"pnr" IS NOT NULL|cardinality\("ticketNumbers"\)', " ", sql))
     assert not WHOLE_JSON.search(sql)
-    rest = re.sub(r"\bAS\s+\w+", " ", sql.replace(bookings.FLIGHT_TRAVELLERS, " ").replace(bookings.HOTEL_GUESTS, " "))
+    counted = (bookings.FLIGHT_TRAVELLERS, bookings.HOTEL_GUESTS, bookings.HOTEL_ROOMS)   # traveller lists, counted only
+    for expr in counted:
+        sql = sql.replace(expr, " ")
+    rest = re.sub(r"\bAS\s+\w+", " ", sql)
     assert "bookRequestJson" not in rest and not re.search(r"\btravellers\b", rest)
     assert not re.search(r"\bstay\b(?!->>)", sql)
 
@@ -328,6 +331,8 @@ def _no_personal_data(sql):
 def test_no_personal_columns_selected():
     assert booking_detail.EMAIL_PARTS == "left(u.email, 1) AS email_first, split_part(u.email, '@', 2) AS email_domain"
     assert "jsonb_array_length" in bookings.FLIGHT_TRAVELLERS and "sum(jsonb_array_length" in bookings.HOTEL_GUESTS
+    assert re.fullmatch(r"CASE WHEN jsonb_typeof\(travellers\) = 'array' THEN jsonb_array_length\(travellers\) END",
+                        bookings.HOTEL_ROOMS)
     seen = 0
     for name, call in READERS.items():
         con = FakeCon(_answer)
@@ -743,3 +748,19 @@ def test_detail_reads_on_two_connections(env, monkeypatch):
     monkeypatch.setattr(live_page, "read_parallel", lambda *g: (groups.append(len(g)), real(*g))[1])
     env.client.get("/api/bookings/flights/fb1")
     assert groups == [2]
+
+
+def test_products_add_up_flights_tickets_and_room_nights_of_confirmed_bookings():
+    """Flights = directions of travel, tickets = a traveller on one flight, room nights = nights x rooms; all summed over
+    confirmed bookings only, and zero (not missing) when there is no row."""
+    con = FakeCon()
+    out = bookings.read_products(con, START, END, EX)
+    flights, hotels = con.sent[0][0], con.sent[1][0]
+    confirmed = bookings.PRODUCTS["flights"]["confirmed"]
+    assert f"sum({bookings.FLIGHT_LEGS}) FILTER (WHERE {confirmed}), 0)::int AS flights_booked" in flights
+    assert f"sum(({bookings.FLIGHT_LEGS}) * ({bookings.FLIGHT_TRAVELLERS})) FILTER (WHERE {confirmed})" in flights
+    assert "AS room_nights" not in flights and "AS flights_booked" not in hotels
+    assert f"sum(({bookings.HOTEL_NIGHTS}) * ({bookings.HOTEL_ROOMS})) FILTER (WHERE status::text = 'CONFIRMED')" in hotels
+    assert out["flights"]["flights_booked"] == 0 and out["flights"]["tickets_booked"] == 0
+    assert out["hotels"]["room_nights"] == 0 and "tickets_booked" not in out["hotels"]
+    assert "?" not in bookings.HOTEL_NIGHTS and "$" not in bookings.HOTEL_NIGHTS   # no stray placeholders for db.py

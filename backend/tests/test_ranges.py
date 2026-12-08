@@ -77,3 +77,52 @@ def test_decimal_and_non_finite_values():
     assert change(Decimal("120"), Decimal("100")) == "+20%"
     assert compare_numbers({"g": Decimal("5.5")}, {"g": 5})["g"]["change"] == "+10%"
     assert change(float("nan"), 1) is None
+
+
+# --- compare=full ----------------------------------------------------------------------------------------------
+
+def test_month_full_previous_window_and_key():
+    r = parse_range("month", None, None, NOW, "full")
+    assert (r.prev_start, r.prev_end) == (u(2026,10,31,18,30), u(2026,11,30,18,30))
+    assert r.key == "month:full" and r.compare == "full" and r.reached_of == "Nov"
+    assert r.previous_label == "01 Nov 00:00 – 01 Dec 00:00 IST"
+    same = parse_range("month", None, None, NOW)
+    assert same.key == "month" and same.compare == "same" and same.reached_of is None
+    assert parse_range("month", None, None, NOW, "same") == same
+
+
+def test_compare_full_ignored_for_other_ranges():
+    for args in (("7d", None, None), (None, "2026-12-01", "2026-12-03"), ("today", None, None)):
+        r = parse_range(*args, NOW, "full")
+        assert r == parse_range(*args, NOW) and r.compare == "same" and r.reached_of is None
+
+
+def test_unknown_compare_is_an_error():
+    with pytest.raises(RangeError, match="Unknown comparison"):
+        parse_range("month", None, None, NOW, "half")
+
+
+def test_live_page_bad_compare_is_400_and_range_info():
+    from fastapi import HTTPException
+    from bookr_analyst import live_page
+    with pytest.raises(HTTPException) as e:
+        live_page.range_or_400("month", None, None, NOW, "half")
+    assert e.value.status_code == 400 and e.value.detail == "Unknown comparison"
+    assert live_page.range_info(live_page.range_or_400("month", None, None, NOW, "full"))["compare"] == "full"
+    assert live_page.range_info(live_page.range_or_400("7d", None, None, NOW))["compare"] == "same"
+
+
+def test_reached_strings():
+    cur = {"bookings": 6, "gone": 3, "none": 0, "avg": 5, "success_pct": 50,
+           "flights_per_100": 4, "bookings_per_100": {"flights": 6, "hotels": 3}, "nest": {"count": 2, "down_pct": 10}}
+    prev = {"bookings": 10, "gone": 0, "none": 0, "avg": 10, "success_pct": 100,
+            "flights_per_100": 8, "bookings_per_100": {"flights": 3, "hotels": 6}, "nest": {"count": 4, "down_pct": 20}}
+    out = compare_numbers(cur, prev, "Nov")
+    assert out["bookings"]["change"] == "60% of Nov"
+    assert out["gone"]["change"] == "new" and out["none"]["change"] is None
+    assert out["avg"]["change"] == "−50%" and out["success_pct"]["change"] == "−50%"
+    assert out["flights_per_100"]["change"] == "−50%"
+    assert out["bookings_per_100"]["flights"]["change"] == "+100%"
+    assert out["bookings_per_100"]["hotels"]["change"] == "−50%"
+    assert out["nest"]["count"]["change"] == "50% of Nov" and out["nest"]["down_pct"]["change"] == "−50%"
+    assert compare_numbers({"a": 6}, {"a": 10})["a"]["change"] == "−40%"   # no reached_of: unchanged

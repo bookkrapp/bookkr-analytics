@@ -33,7 +33,7 @@ const istToday = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice
 
 /** Date range picker for the top bar: presets, plus Custom with two IST dates. */
 function RangePicker() {
-  const { preset, setPreset, custom, setCustom } = useFilters();
+  const { preset, setPreset, custom, setCustom, compare, setCompare, lastMonth } = useFilters();
   const [draft, setDraft] = useState(custom);
   const [err, setErr] = useState<string | null>(null);
   const today = istToday();
@@ -46,12 +46,18 @@ function RangePicker() {
     setCustom(draft);
   };
   return (
-    <div style={{ display: "inline-flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+    <div style={{ display: "inline-flex", gap: 8, alignItems: "center", flexWrap: "wrap", maxWidth: "100%" }}>
       <div className="seg" role="group" aria-label="Date range">
         {PRESETS.map((r) => (
           <button key={r.key} className={preset === r.key ? "on" : ""} onClick={() => setPreset(r.key)}>{r.label}</button>
         ))}
       </div>
+      {preset === "month" && (
+        <div className="seg" role="group" aria-label="Compare this month with">
+          <button className={compare === "same" ? "on" : ""} onClick={() => setCompare("same")}>vs {lastMonth} till today</button>
+          <button className={compare === "full" ? "on" : ""} onClick={() => setCompare("full")}>vs all of {lastMonth}</button>
+        </div>
+      )}
       {preset === "custom" && (
         <form className="custom-range" onSubmit={(e) => { e.preventDefault(); apply(); }}>
           <input type="date" value={draft.from} max={draft.to || today} onChange={(e) => setDraft({ ...draft, from: e.target.value })} aria-label="From (IST)" />

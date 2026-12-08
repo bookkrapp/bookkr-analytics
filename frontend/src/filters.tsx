@@ -13,6 +13,27 @@ export const PRESETS: { key: Preset; label: string; days?: number }[] = [
 ];
 const isPreset = (v: unknown): v is Preset => PRESETS.some((p) => p.key === v);
 
+export type Compare = "same" | "full";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** IST now as {day of month, last month's short name, days in last month}. */
+function istMonthInfo() {
+  const ist = new Date(Date.now() + 5.5 * 3600_000);
+  const y = ist.getUTCFullYear(), m = ist.getUTCMonth();
+  return { day: ist.getUTCDate(), daysLast: new Date(Date.UTC(y, m, 0)).getUTCDate(), mon: MONTHS[(m + 11) % 12] };
+}
+
+const compareIn = (search: string): Compare | null => {
+  const c = new URLSearchParams(search).get("compare");
+  return c === null ? null : c === "full" ? "full" : "same";
+};
+
+/** "32% of Nov" is shown as it is; any other change gets the comparison text after it. */
+export function chgText(change: string, vsLabel: string): string {
+  return change.includes("% of ") ? change : `${change} ${vsLabel}`;
+}
+
 type Custom = { from: string; to: string };
 type Filters = {
   preset: Preset;
@@ -28,6 +49,13 @@ type Filters = {
   /** Query parameters that send the range to the API. */
   rangeParams: () => Record<string, string | number>;
   rangeLabel: string;
+  /** "same": this month vs last month up to the same day; "full": vs the complete last month. Only matters with preset "month". */
+  compare: Compare;
+  setCompare: (c: Compare) => void;
+  /** Text after a change figure: "vs 1–9 Nov", "vs all of Nov", or "vs previous". */
+  vsLabel: string;
+  /** Short name of last month ("Nov"), for the toggle and "% of Nov". */
+  lastMonth: string;
 };
 
 const Ctx = createContext<Filters | null>(null);
@@ -53,9 +81,10 @@ function fromSearch(search: string): { preset: Preset; custom?: Custom } | null 
 }
 
 /** The query string with the range written into it (other parameters kept). */
-function withRange(search: string, preset: Preset, custom: Custom): string {
+function withRange(search: string, preset: Preset, custom: Custom, compare: Compare): string {
   const sp = new URLSearchParams(search);
-  sp.delete("range"); sp.delete("from"); sp.delete("to");
+  sp.delete("range"); sp.delete("from"); sp.delete("to"); sp.delete("compare");
+  if (compare === "full") sp.set("compare", "full");
   if (preset === "custom" && custom.from && custom.to) { sp.set("from", custom.from); sp.set("to", custom.to); }
   else sp.set("range", preset);
   const s = sp.toString();
@@ -73,24 +102,30 @@ export function FiltersProvider({ children }: { children: ReactNode }) {
     const c = load<Custom>("ba.custom", { from: "", to: "" });
     return fromSearch(window.location.search)?.custom ?? c;
   });
+  const [compare, setCompareState] = useState<Compare>(() => {
+    return compareIn(window.location.search) ?? (load<unknown>("ba.compare", "same") === "full" ? "full" : "same");
+  });
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     try {
       localStorage.setItem("ba.range", JSON.stringify(preset));
       localStorage.setItem("ba.custom", JSON.stringify(custom));
+      localStorage.setItem("ba.compare", JSON.stringify(compare));
     } catch {
       /* storage unavailable */
     }
-  }, [preset, custom]);
+  }, [preset, custom, compare]);
 
   // URL <-> state. A range in the URL wins (an opened link); with none, the state is written there with replace.
   useEffect(() => {
     const u = fromSearch(loc.search);
     if (!u) {
-      navigate({ pathname: loc.pathname, search: withRange(loc.search, preset, custom) }, { replace: true });
+      navigate({ pathname: loc.pathname, search: withRange(loc.search, preset, custom, compare) }, { replace: true });
       return;
     }
+    const uc = compareIn(loc.search) ?? "same";
+    if (uc !== compare) setCompareState(uc);
     if (u.preset !== preset) setPresetState(u.preset);
     if (u.custom && (u.custom.from !== custom.from || u.custom.to !== custom.to)) setCustomState(u.custom);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -98,27 +133,36 @@ export function FiltersProvider({ children }: { children: ReactNode }) {
 
   const setPreset = (p: Preset) => {
     setPresetState(p);
-    navigate({ pathname: loc.pathname, search: withRange(loc.search, p, custom) }, { replace: true });
+    navigate({ pathname: loc.pathname, search: withRange(loc.search, p, custom, compare) }, { replace: true });
   };
   const setCustom = (c: Custom) => {
     setPresetState("custom");
     setCustomState(c);
-    navigate({ pathname: loc.pathname, search: withRange(loc.search, "custom", c) }, { replace: true });
+    navigate({ pathname: loc.pathname, search: withRange(loc.search, "custom", c, compare) }, { replace: true });
+  };
+
+  const setCompare = (c: Compare) => {
+    setCompareState(c);
+    navigate({ pathname: loc.pathname, search: withRange(loc.search, preset, custom, c) }, { replace: true });
   };
 
   const p = PRESETS.find((x) => x.key === preset)!;
   const days = p.days ?? 30;
   const rangeParams = (): Record<string, string | number> => {
     if (preset === "custom") return custom.from && custom.to ? { from: custom.from, to: custom.to } : { range: "30d", days: 30 };
+    if (preset === "month" && compare === "full") return { range: preset, days, compare: "full" };
     return { range: preset, days };
   };
+  const mi = istMonthInfo();
+  const vsLabel = preset !== "month" ? "vs previous"
+    : compare === "full" ? `vs all of ${mi.mon}` : `vs 1–${Math.min(mi.day, mi.daysLast)} ${mi.mon}`;
   const rangeLabel = preset === "custom" ? `${fmtDay(custom.from)} – ${fmtDay(custom.to)}` : p.days ? `Last ${p.days} days` : p.label;
   return (
     <Ctx.Provider
       value={{
         preset, setPreset, custom, setCustom, days, excludeInternal: true,
         refreshKey, bumpRefresh: () => setRefreshKey((k) => k + 1),
-        rangeParams, rangeLabel,
+        rangeParams, rangeLabel, compare, setCompare, vsLabel, lastMonth: mi.mon,
       }}
     >
       {children}

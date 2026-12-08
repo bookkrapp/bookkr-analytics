@@ -23,7 +23,14 @@ export function PriorityBadge({ p }: { p?: string }) {
   return <span className={`prio ${p.toLowerCase()}`}>{p}</span>;
 }
 
-export function Trend({ cur, prev, trend }: { cur: number; prev: number; trend?: string }) {
+/** The report's `compare` field: how the "vs previous" column is read. */
+export type ReportCompare = { mode: "same" | "full"; of: string } | null | undefined;
+export const trendHead = (compare: ReportCompare) => (compare?.mode === "full" ? `vs all of ${compare.of}` : "vs previous");
+
+export function Trend({ cur, prev, trend, compare }: { cur: number; prev: number; trend?: string; compare?: ReportCompare }) {
+  if (compare?.mode === "full") {
+    return prev ? <span className="small">{Math.round((cur / prev) * 100)}% of {compare.of}</span> : <span className="trend new">New</span>;
+  }
   if (trend === "new" || (!prev && cur)) return <span className="trend new">New</span>;
   const d = cur - prev;
   if (!d) return <span className="muted small">= {prev}</span>;
@@ -153,7 +160,7 @@ export function SevText({ s, suffix = "" }: { s: number; suffix?: string }) {
   return <span className={`sev-txt ${cls}`}>● {label}{suffix}</span>;
 }
 
-export function IssueCard({ r, onOpen }: { r: any; onOpen: () => void }) {
+export function IssueCard({ r, onOpen, compare }: { r: any; onOpen: () => void; compare?: ReportCompare }) {
   return (
     <button className={`issue-card ${r.priority?.toLowerCase()}`} onClick={onOpen}>
       <div className="issue-card-top">
@@ -166,7 +173,7 @@ export function IssueCard({ r, onOpen }: { r: any; onOpen: () => void }) {
       <div className="issue-stats">
         <span title="Users who hit this issue">👥 <b>{fmtNum(r.users)}</b> users</span>
         <span title="Chats with this issue">💬 <b>{fmtNum(r.chats)}</b> chats</span>
-        <span><Trend cur={r.chats} prev={r.prev_chats} trend={r.trend} /></span>
+        <span><Trend cur={r.chats} prev={r.prev_chats} trend={r.trend} compare={compare} /></span>
         <SevText s={r.avg_severity} suffix=" severity" />
         {r.booked_chats > 0 && <span title="Chats that still booked">✅ {r.booked_chats} still booked</span>}
       </div>
@@ -178,7 +185,7 @@ export function IssueCard({ r, onOpen }: { r: any; onOpen: () => void }) {
   );
 }
 
-function IssueTable({ rows, nav }: { rows: any[]; nav: (p: string) => void }) {
+function IssueTable({ rows, nav, compare }: { rows: any[]; nav: (p: string) => void; compare?: ReportCompare }) {
   return (
     <Table rows={rows} onRow={(r) => nav(`/friction/issue/${r.id}`)} cols={[
       { key: "priority", label: "", render: (r) => <PriorityBadge p={r.priority} /> },
@@ -189,7 +196,7 @@ function IssueTable({ rows, nav }: { rows: any[]; nav: (p: string) => void }) {
         </div>) },
       { key: "users", label: "Users", num: true, info: "f_issue_users" },
       { key: "chats", label: "Chats", num: true },
-      { key: "trend", label: "vs previous", render: (r) => <Trend cur={r.chats} prev={r.prev_chats} trend={r.trend} /> },
+      { key: "trend", label: trendHead(compare), render: (r) => <Trend cur={r.chats} prev={r.prev_chats} trend={r.trend} compare={compare} /> },
       { key: "avg_severity", label: "Severity", info: "f_issue_severity",
         render: (r) => <SevText s={r.avg_severity} /> },
       { key: "bucket", label: "Bucket", render: (r) => <BucketPill b={r.bucket} /> },
@@ -371,7 +378,7 @@ export default function Priorities({ view }: { view: "brief" | "issues" | "patte
                       <span className="muted small">{list.length} issues · {sumUsers(list)} user hits · {fmtNum(list.reduce((s, i) => s + i.chats, 0))} chats</span>
                       <span className="cat-prios">{["P1", "P2", "P3"].map((p) => { const n = list.filter((i) => i.priority === p).length; return n ? <span key={p}><PriorityBadge p={p} /> ×{n}</span> : null; })}</span>
                     </summary>
-                    <IssueTable rows={list} nav={nav} />
+                    <IssueTable rows={list} nav={nav} compare={rep.compare} />
                   </details>
                 ))}
               </>
@@ -383,20 +390,20 @@ export default function Priorities({ view }: { view: "brief" | "issues" | "patte
                   <div className="prio-section p1">
                     <h3>🔴 P1 · Fix now <span className="muted small">{byP("P1").length} issues · {sumUsers(byP("P1"))} user hits</span></h3>
                     <div className="issue-cards">
-                      {byP("P1").map((r: any) => <IssueCard key={r.id} r={r} onOpen={() => nav(`/friction/issue/${r.id}`)} />)}
+                      {byP("P1").map((r: any) => <IssueCard key={r.id} r={r} onOpen={() => nav(`/friction/issue/${r.id}`)} compare={rep.compare} />)}
                     </div>
                   </div>
                 )}
                 {byP("P2").length > 0 && (
                   <div className="prio-section p2">
                     <h3>🟠 P2 · Next up <span className="muted small">{byP("P2").length} issues · {sumUsers(byP("P2"))} user hits</span></h3>
-                    <IssueTable rows={byP("P2")} nav={nav} />
+                    <IssueTable rows={byP("P2")} nav={nav} compare={rep.compare} />
                   </div>
                 )}
                 {byP("P3").length > 0 && (
                   <details className="prio-section p3">
                     <summary><h3>⚪ P3 · Later <span className="muted small">{byP("P3").length} issues · {sumUsers(byP("P3"))} user hits · click to show</span></h3></summary>
-                    <IssueTable rows={byP("P3")} nav={nav} />
+                    <IssueTable rows={byP("P3")} nav={nav} compare={rep.compare} />
                   </details>
                 )}
               </>
@@ -422,7 +429,7 @@ export default function Priorities({ view }: { view: "brief" | "issues" | "patte
                 { key: "type", label: "Type", render: (r) => <span title={r.description}>{TYPE_LABEL[r.type] ?? r.type}</span> },
                 { key: "bucket", label: "Bucket", render: (r) => <BucketPill b={r.bucket} /> },
                 { key: "chats", label: "Chats", num: true },
-                { key: "prev", label: "vs previous", render: (r) => <Trend cur={r.chats} prev={r.prev_chats} /> },
+                { key: "prev", label: trendHead(rep.compare), render: (r) => <Trend cur={r.chats} prev={r.prev_chats} compare={rep.compare} /> },
               ]} />
             </Card>
           </div>

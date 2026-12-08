@@ -379,10 +379,13 @@ def _range_brief_key(preset: str | None, frm, to, today: date) -> tuple[str, dat
     return None
 
 
-def _range_report(range_: str | None, frm: str | None, to: str | None, journey: str | None, group: str | None, closed: bool) -> dict:
+def _range_report(range_: str | None, frm: str | None, to: str | None, journey: str | None, group: str | None, closed: bool,
+                  compare: str | None = None) -> dict:
     try:
-        start, end = IS.range_days(range_, frm, to, today_ist())
-        rep = IS.range_report(start, end, journey, group)
+        today = today_ist()
+        r = IS.range_at(range_, frm, to, today, compare)
+        start, end = IS.range_days(range_, frm, to, today)
+        rep = IS.range_report(start, end, journey, group, prev=IS.range_prev(r))
     except RangeError as e:
         raise HTTPException(400, str(e))
     except ValueError as e:
@@ -395,6 +398,7 @@ def _range_report(range_: str | None, frm: str | None, to: str | None, journey: 
     rep["last_run"] = {"at": last["finished_at"], "day": last["day"]} if last else None
     key = _range_brief_key(range_, frm, to, today_ist())
     rep["brief"] = IS.latest_brief(key[0], key[1].isoformat()) if key else None
+    rep["compare"] = {"mode": r.compare, "of": r.prev_month} if r.preset == "month" else None
     rep["group"] = group
     rep["closed"] = closed
     if closed:
@@ -404,10 +408,10 @@ def _range_report(range_: str | None, frm: str | None, to: str | None, journey: 
 
 @router.get("/report")
 def report(period: str = "week", start: str | None = None, journey: str | None = None,
-           range: str | None = None, from_: str | None = Query(None, alias="from"), to: str | None = None,
+           range: str | None = None, compare: str | None = None, from_: str | None = Query(None, alias="from"), to: str | None = None,
            group: str | None = None, closed: int = 0):
     if range is not None or from_ is not None or to is not None:
-        rep = _range_report(range, from_, to, journey, group, bool(closed))
+        rep = _range_report(range, from_, to, journey, group, bool(closed), compare)
         rep["journey"] = journey
         rep["grouping"] = IS.state()
         rep["llm_enabled"] = J.llm_enabled()

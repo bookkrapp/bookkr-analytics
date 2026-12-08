@@ -5,7 +5,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Table } from "../components";
 import { fmtNum } from "../format";
 import { getReviewer, post } from "./Friction";
-import { PriorityBadge, SevText, STATUS_LABEL, Trend } from "./FrictionReport";
+import { PriorityBadge, SevText, STATUS_LABEL, Trend, trendHead, type ReportCompare } from "./FrictionReport";
 
 /** The server's cap on one brief. */
 const BRIEF_MAX = 25;
@@ -70,10 +70,12 @@ function IssueGist({ r }: { r: any }) {
   );
 }
 
-export function IssueRows({ rows, selected, onToggle, onAdd, busy, gists }: {
+export function IssueRows({ rows, selected, onToggle, onAdd, busy, gists, compare }: {
   rows: any[]; selected: Set<number>; onToggle: (id: number) => void; onAdd?: (id: number) => void; busy?: boolean;
   /** Rows open into their plain-English summary (the tabs' top 5). */
   gists?: boolean;
+  /** The report's `compare` field, for the "vs previous" column. */
+  compare?: ReportCompare;
 }) {
   return (
     <Table cards rows={rows} expand={gists ? (r) => <IssueGist r={r} /> : undefined} cols={[
@@ -87,7 +89,7 @@ export function IssueRows({ rows, selected, onToggle, onAdd, busy, gists }: {
         </div>) },
       { key: "users", label: "Users", num: true, render: (r) => fmtNum(r.users) },
       { key: "chats", label: "Chats", num: true, render: (r) => fmtNum(r.chats) },
-      { key: "trend", label: "vs previous", render: (r) => <Trend cur={r.chats} prev={r.prev_chats} trend={r.trend} /> },
+      { key: "trend", label: trendHead(compare), render: (r) => <Trend cur={r.chats} prev={r.prev_chats} trend={r.trend} compare={compare} /> },
       { key: "sev", label: "Severity", render: (r) => <SevText s={r.avg_severity} /> },
       ...(onAdd ? [{ key: "add", label: "", render: (r: any) => <button className="btn" disabled={busy} onClick={() => onAdd(r.id)}>Add to board</button> }] : []),
     ]} />

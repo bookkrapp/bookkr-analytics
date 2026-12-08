@@ -33,9 +33,12 @@ _ZERO = {"confirmed": 0, "with_wallet": 0, "not_inr": 0, "inr_confirmed": 0, "gb
          "cancelled": 0, "failed": 0, "abandoned": 0}
 
 
-def _read_product(con, product: dict, start, end, excluded) -> dict:
+def _read_product(con, name: str, start, end, excluded) -> dict:
+    product = PRODUCTS[name]
     confirmed, price = product["confirmed"], product["price"]
     inr = f"({confirmed}) AND currency = 'INR'"
+    volume = "".join(f"coalesce(sum({expr}) FILTER (WHERE {confirmed}), 0)::int AS {key},\n            "
+                     for key, expr in VOLUME[name].items())
     r = db.one(
         con,
         f"""SELECT count(*) FILTER (WHERE {confirmed})::int AS confirmed,
@@ -46,18 +49,19 @@ def _read_product(con, product: dict, start, end, excluded) -> dict:
             coalesce(sum("walletAmount") FILTER (WHERE {inr}), 0) / 100.0 AS wallet,
             count(*) FILTER (WHERE {product['cancelled']})::int AS cancelled,
             count(*) FILTER (WHERE {product['failed']})::int AS failed,
-            count(*) FILTER (WHERE {product['abandoned']})::int AS abandoned
+            {volume}count(*) FILTER (WHERE {product['abandoned']})::int AS abandoned
        FROM {product['table']}
       WHERE {live.in_window()} AND {live.not_excluded('"userId"')}""",
         {"start": start, "end": end, "excluded": excluded},
-    ) or _ZERO
+    ) or {**_ZERO, **dict.fromkeys(VOLUME[name], 0)}
     return {**r, "gbv": rupees(r["gbv"]), "wallet": rupees(r["wallet"])}
 
 
 def read_products(con, start, end, excluded) -> dict:
     """`{"flights": P, "hotels": P}`, P = {confirmed, with_wallet, not_inr, inr_confirmed, gbv, wallet, cancelled,
-    failed, abandoned}. `abandoned` is a flight checkout left at payment (0 for hotels)."""
-    return {name: _read_product(con, PRODUCTS[name], start, end, excluded) for name in ("flights", "hotels")}
+    failed, abandoned} plus the product's VOLUME (flights_booked and tickets_booked, or room_nights). `abandoned` is a
+    flight checkout left at payment (0 for hotels)."""
+    return {name: _read_product(con, name, start, end, excluded) for name in ("flights", "hotels")}
 
 
 # Every IST day from $start to $end (the last instant of the window decides the last day).
@@ -159,6 +163,19 @@ FLIGHT_AIRLINE = _from_trip_info(f"{_TRIP_INFO}->0->>'airline'",
                                  f"{_SNAPSHOT}#>>'{{trips,0,segments,0,marketingCarrier,name}}'")
 FLIGHT_LEGS = (f"CASE WHEN {_HAS_TRIP_INFO} THEN jsonb_array_length({_TRIP_INFO}) "
                f"WHEN jsonb_typeof({_SNAPSHOT}->'trips') = 'array' THEN jsonb_array_length({_SNAPSHOT}->'trips') END")
+
+# What the confirmed bookings add up to. A flight is one direction of travel (a tripInfo entry: one-way 1, return 2;
+# a connection counts once, since the snapshot keeps one flight per direction). A ticket is a seat: a traveller on one
+# flight. A room night is a night in one room (a hotel's `travellers` has one entry per room). Traveller lists are
+# only counted.
+HOTEL_ROOMS = "CASE WHEN jsonb_typeof(travellers) = 'array' THEN jsonb_array_length(travellers) END"
+_YMD = "'^\\d{4}-\\d{2}-\\d{2}'"
+HOTEL_NIGHTS = (f"CASE WHEN stay->>'checkInDate' ~ {_YMD} AND stay->>'checkOutDate' ~ {_YMD} "
+                "THEN greatest(left(stay->>'checkOutDate', 10)::date - left(stay->>'checkInDate', 10)::date, 0) END")
+VOLUME = {
+    "flights": {"flights_booked": FLIGHT_LEGS, "tickets_booked": f"({FLIGHT_LEGS}) * ({FLIGHT_TRAVELLERS})"},
+    "hotels": {"room_nights": f"({HOTEL_NIGHTS}) * ({HOTEL_ROOMS})"},
+}
 
 LIST_LIMIT = 50
 STATUSES = ("confirmed", "pending", "failed", "cancelled", "abandoned", "all")
