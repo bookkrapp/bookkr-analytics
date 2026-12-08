@@ -48,8 +48,10 @@ function FrictionTab({ sub }: { sub: Sub }) {
   const ids = [...selected];
   const toggle = (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   // after a bulk action: on success clear the selection and refetch; on failure keep it (the bar shows the error)
-  const run = async (p: Promise<boolean>) => { if (await p) { setSelected(new Set()); bumpRefresh(); } };
-  const list = (items: any[]) => <IssueRows rows={items} selected={selected} onToggle={toggle} busy={act.busy} onAdd={closed ? undefined : (id) => run(act.setStatus([id], "todo"))} />;
+  const run = async (p: Promise<boolean>, only?: number[]) => {
+    if (await p) { setSelected((s) => (only ? new Set([...s].filter((i) => !only.includes(i))) : new Set())); bumpRefresh(); }
+  };
+  const list = (items: any[]) => <IssueRows rows={items} selected={selected} onToggle={toggle} busy={act.busy} onAdd={closed ? undefined : (id) => run(act.setStatus([id], "todo"), [id])} />;
   return (
     <div className={selected.size ? "has-sel" : undefined}>
       {header}
@@ -58,7 +60,7 @@ function FrictionTab({ sub }: { sub: Sub }) {
       {closed ? (
         <>
           <div className="small" style={{ margin: "10px 0" }}><button className="link-btn" onClick={() => { setClosed(false); setSelected(new Set()); }}>← Back to open issues</button>
-            <span className="muted"> · closed: Fixed, Won't fix, Not an issue</span></div>
+            <span className="muted"> · Closed (Won't fix, Not an issue)</span></div>
           {rows.length ? list(rows) : <Empty text="No closed issues in this range." />}
         </>
       ) : rows.length ? (
@@ -74,8 +76,8 @@ function FrictionTab({ sub }: { sub: Sub }) {
         </>
       ) : <Empty text="No open issues in this range." />}
       <div className="muted small" style={{ marginTop: 14 }}>
-        <Link to="/board">On the board {fmtNum(c.on_board ?? 0)}</Link> · <Link to="/board/removed">Removed {fmtNum(c.removed ?? 0)}</Link> ·{" "}
-        <button className="link-btn" onClick={() => { setClosed(true); setSelected(new Set()); }}>Closed {fmtNum(c.closed ?? 0)}</button>
+        <Link to="/board">On the board {fmtNum(c.on_board ?? 0)}</Link> · <Link to={`/board/removed?group=${group}`}>Removed {fmtNum(c.removed ?? 0)}</Link> ·{" "}
+        <button className="link-btn" onClick={() => { setClosed(true); setSelected(new Set()); }}>Closed (Won't fix, Not an issue) {fmtNum(c.closed ?? 0)}</button>
         {" "}· Friction tools: <Link to="/friction/patterns">Patterns</Link> · <Link to="/friction/queue">Review queue</Link> · <Link to="/friction/rules">Rules</Link>
       </div>
       {group === "ai" && (

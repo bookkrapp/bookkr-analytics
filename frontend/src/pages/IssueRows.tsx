@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { apiFetch } from "../api";
+import { useReviewer } from "./Friction";
 import { Table } from "../components";
 import { fmtNum } from "../format";
 import { PriorityBadge, SEV, Trend } from "./FrictionReport";
@@ -18,10 +19,11 @@ export const COLUMNS = [["todo", "To do"], ["in_progress", "In progress"], ["fix
 export function useIssueActions() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [by] = useReviewer();
   const post = async (path: string, body: object) => {
     setBusy(true); setError(null);
     try {
-      const res = await apiFetch(`/api/friction/issues/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const res = await apiFetch(`/api/friction/issues/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, by }) });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail ?? res.statusText);
       setBusy(false);
       return true;

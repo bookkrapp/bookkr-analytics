@@ -20,9 +20,8 @@ export default function FrictionIssue() {
   const [mergeId, setMergeId] = useState("");
   const act = useIssueActions();
   const [removed, setRemoved] = useState<boolean | null>(null);
-  useEffect(() => {
-    getJSON<any>(`/api/friction/issues/${id}`).then((d) => { setS(d); setNote(d.status_note ?? ""); }).catch((e) => setErr(e.message));
-  }, [id]);
+  const load = () => getJSON<any>(`/api/friction/issues/${id}`).then((d) => { setS(d); setNote(d.status_note ?? ""); }).catch((e) => setErr(e.message));
+  useEffect(() => { load(); }, [id]);
   if (err) return <ErrorBox error={err} />;
   if (!s) return <Loading />;
   const save = async (fields: any) => {
@@ -51,7 +50,7 @@ export default function FrictionIssue() {
   };
   const isRemoved = removed ?? !!s.removed_at;
   const onBoard = COLUMNS.some(([k]) => k === s.status);
-  const change = async (p: Promise<boolean>, then: () => void) => { if (await p) then(); };
+  const change = async (p: Promise<boolean>, then: () => void) => { if (await p) { then(); load(); } };
   const users = new Set(s.items.map((i: any) => i.session_id)).size;
   const booked = new Set(s.items.filter((i: any) => i.outcome === "Booked").map((i: any) => i.session_id)).size;
   return (
@@ -85,7 +84,7 @@ export default function FrictionIssue() {
                 </select>
               </label>
             )}
-            <BriefLink ids={[s.id]} />
+            {!isRemoved && <BriefLink ids={[s.id]} />}
             {isRemoved
               ? <button className="btn" disabled={act.busy} onClick={() => change(act.restore([s.id]), () => setRemoved(false))}>Restore</button>
               : <button className="btn" disabled={act.busy} onClick={() => change(act.remove([s.id]), () => setRemoved(true))}>Remove</button>}
@@ -113,7 +112,7 @@ export default function FrictionIssue() {
           </div>
           {s.status_at && <div className="muted small" style={{ marginTop: 6 }}>
             {STATUS_LABEL[s.status]} since {fmtIST(s.status_at)}{s.status_by ? ` by ${s.status_by}` : ""}.
-            {s.status === "fixed" && " If it shows up again after this date, it returns to the priority list marked “Back after fix”."}
+            {s.status === "fixed" && " If it shows up again after this date, it moves to the Fix board's To do, marked “Back after fix”."}
           </div>}
         </Card>
       </div>
