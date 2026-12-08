@@ -125,3 +125,11 @@ Append-only. Newest at the bottom. See `CLAUDE.md`.
 **Notes:** Branch hide-old-pages; /simplify not run (usage limit)
 
 **Files:** `backend/bookr_analyst/home_api.py`, `backend/bookr_analyst/live.py`, `backend/tests/test_home_api.py`, `backend/tests/test_live.py`, `frontend/src/App.tsx`, `frontend/src/pages/Home.tsx`, `frontend/src/pages/SessionDetail.tsx`
+
+---
+
+## 2026-12-08 12:14 IST · `worktree-agent-a2475c37c992528d9`
+
+**Summary:** Task 7: laptop catch-up job (run_friction.py, install_friction_job.py, friction_schedule.json)
+
+**Files:** _none in the working tree — already committed?_

@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import plistlib
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timedelta
@@ -38,13 +39,23 @@ def load_schedule(path: Path = SCHEDULE) -> dict:
     return {**cfg, "days": days}
 
 
-def build_plist(cfg: dict, python: str, script: str, workdir: str, log: str) -> dict:
+FALLBACK_PATH = "/opt/homebrew/bin:/usr/local/bin:~/.local/bin:/usr/bin:/bin"
+
+
+def build_plist(cfg: dict, python: str, script: str, workdir: str, log: str,
+                path: str | None = None, claude: str | None = None) -> dict:
+    """launchd starts jobs with a minimal PATH, so an npm-installed `claude` (env node) would not run.
+    The installing shell's PATH and the claude found on it are passed through."""
     h, m = map(int, cfg["time"].split(":"))
+    env = {"PATH": path or ":".join(os.path.expanduser(p) for p in FALLBACK_PATH.split(":"))}
+    if claude:
+        env["CLAUDE_CLI_PATH"] = claude
     return {
         "Label": LABEL,
         "ProgramArguments": [python, script],
         "WorkingDirectory": workdir,
         "StartCalendarInterval": [{"Weekday": DAYS.index(d), "Hour": h, "Minute": m} for d in cfg["days"]],
+        "EnvironmentVariables": env,
         "StandardOutPath": log,
         "StandardErrorPath": log,
     }
@@ -81,7 +92,8 @@ def main(argv=None) -> int:
 
     cfg = load_schedule()
     python = str(BACKEND / ".venv" / "bin" / "python")
-    data = build_plist(cfg, python, str(BACKEND / "scripts" / "run_friction.py"), str(BACKEND), str(LOG))
+    data = build_plist(cfg, python, str(BACKEND / "scripts" / "run_friction.py"), str(BACKEND), str(LOG),
+                       path=os.environ.get("PATH"), claude=shutil.which("claude"))
     boot_in = ["launchctl", "bootstrap", target, str(PLIST)]
     if a.show:
         print(plistlib.dumps(data).decode())

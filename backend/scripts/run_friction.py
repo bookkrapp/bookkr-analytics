@@ -67,11 +67,28 @@ def log(msg: str) -> None:
     print(f"{datetime.now().isoformat(timespec='seconds')} {msg}", flush=True)
 
 
-def analysed_days() -> set[date]:
-    from bookr_analyst.friction import store
-    with store.conn() as c:
-        rows = c.execute("SELECT DISTINCT day FROM runs WHERE mode = 'llm' AND status = 'done'").fetchall()
-    return {date.fromisoformat(r["day"]) for r in rows}
+def analysed_days(read_only: bool = False) -> set[date]:
+    """IST days with a finished LLM run. read_only: a plain SELECT in a read-only transaction that never
+    creates or backfills anything (store.conn() does both); a missing schema or table means none analysed."""
+    sql = "SELECT DISTINCT day FROM runs WHERE mode = 'llm' AND status = 'done'"
+    if read_only:
+        from bookr_analyst import db
+        try:
+            with db.session(db.FRICTION_SCHEMA, "runs") as pg:
+                pg.execute("SET TRANSACTION READ ONLY")
+                rows = [r[0] for r in pg.execute(sql).fetchall()]
+        except FileNotFoundError:
+            rows = []
+    else:
+        from bookr_analyst.friction import store
+        with store.conn() as c:
+            rows = [r["day"] for r in c.execute(sql).fetchall()]
+    return {date.fromisoformat(d) for d in rows}
+
+
+def cli_available() -> bool:
+    from bookr_analyst.friction import judge as J
+    return J.provider() == "subscription"
 
 
 def main(argv=None) -> int:
@@ -91,14 +108,10 @@ def main(argv=None) -> int:
     lookback = int(cfg.get("lookback_days", 30))
 
     from bookr_analyst.config import settings
-    from bookr_analyst.friction import judge as J
 
-    if J.provider() != "subscription":
-        log("error: the Claude CLI is not available (run `claude` once to log in, or set CLAUDE_CLI_PATH).")
-        return 2
     today = (datetime.now(timezone.utc) + timedelta(minutes=settings.tz_offset_minutes)).date()
     try:
-        days = missing_days(analysed_days(), today, lookback)
+        days = missing_days(analysed_days(read_only=a.dry_run), today, lookback)
     except Exception as e:  # noqa: BLE001
         log(f"error: could not read the analyst database: {type(e).__name__}: {e}")
         return 2
@@ -108,6 +121,9 @@ def main(argv=None) -> int:
         + (f" (this run: {len(batch)})" if len(days) > len(batch) else ""))
     if a.dry_run or not batch:
         return 0
+    if not cli_available():
+        log("error: the Claude CLI is not available (run `claude` once to log in, or set CLAUDE_CLI_PATH).")
+        return 2
 
     with take_lock(LOCK) as got:
         if not got:
@@ -124,24 +140,20 @@ def main(argv=None) -> int:
         except Exception as e:  # noqa: BLE001
             log(f"error: sync failed: {type(e).__name__}: {e}")
             return 2
-        failed, last_ok = 0, None
+        failed = 0
         for day in batch:
             t0 = time.time()
             try:
                 run = run_day(day, use_llm=True, triggered_by="laptop-job")
                 log(f"{day}: scanned {run.get('scanned')}, flagged {run.get('flagged')}, items {run.get('items')} "
                     f"in {time.time() - t0:.0f}s")
-                last_ok = day
+                # after_daily_run writes the weekly brief on a Sunday and the monthly one on a month's last day,
+                # so it runs for every processed day, not just the last
+                log(f"{day}: grouping issues, writing briefs and the RAG pack")
+                IS.after_daily_run(day)
             except Exception as e:  # noqa: BLE001
                 failed += 1
                 log(f"{day}: FAILED {type(e).__name__}: {e}")
-        if last_ok:
-            try:
-                log("grouping issues, writing briefs and the RAG pack")
-                IS.after_daily_run(last_ok)
-            except Exception as e:  # noqa: BLE001
-                failed += 1
-                log(f"error: issue grouping failed: {type(e).__name__}: {e}")
         log("done" if not failed else f"finished with {failed} failure(s)")
         return 1 if failed else 0
 
