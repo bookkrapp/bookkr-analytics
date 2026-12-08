@@ -2,23 +2,15 @@
 // Every request follows the range at the top. Retention and behaviour load when their section is opened.
 import { ReactNode, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useApi } from "../api";
-import { Bars, Card, Empty, ErrorBox, KpiC, Loading, Table, TimeLines } from "../components";
+import { isFor, useApi } from "../api";
+import { Bars, Broken, BrokenKpi, Card, Empty, ErrorBox, KpiC, Loading, Table, TimeLines } from "../components";
 import type { Cmp } from "../components";
 import { useFilters } from "../filters";
-import { fmtDateTime, fmtINR, fmtNum } from "../format";
+import { fmtDateTime, fmtINR, fmtISTClock, fmtNum } from "../format";
 import { PageHeader, useSub } from "../nav";
 
-/** The answer's `range` is the one the request asked for (see Home). */
-const isFor = (range: any, want: Record<string, string | number>) =>
-  want.from ? range?.preset === "custom" && range.from === want.from && range.to === want.to : range?.preset === want.range;
-const updatedAt = (s?: string) =>
-  s ? new Date(s).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
 const val = (c: Cmp) => c?.value ?? 0;
 const pct = (n: number, d: number) => (d ? `${Math.round((100 * n) / d)}%` : "—");
-
-/** A section that failed: "Couldn't read this", the reason as the title. */
-const Broken = ({ why }: { why?: string }) => <div className="muted" title={why}>Couldn't read this</div>;
 
 function Section({ title, data, why, children, right }: { title: string; data: any; why?: string; children: ReactNode; right?: ReactNode }) {
   return (
@@ -48,7 +40,7 @@ function Shell({ q, children }: { q: ReturnType<typeof useRangeData>; children: 
   if (!q.fresh) return q.loading || !q.error ? <Loading /> : <ErrorBox error={q.error} />;
   return (
     <div style={{ display: "grid", gap: 14 }}>
-      <div className="muted small">{q.data.range?.label} · Updated {updatedAt(q.data.read_at)} · {fmtNum(q.data.excluded_accounts)} team and test accounts left out</div>
+      <div className="muted small">{q.data.range?.label} · Updated {fmtISTClock(q.data.read_at)} · {fmtNum(q.data.excluded_accounts)} team and test accounts left out</div>
       {children(q.data)}
     </div>
   );
@@ -63,7 +55,7 @@ function Signups() {
       const e: Record<string, string> = d.errors ?? {};
       const n = d.numbers;
       const tile = (label: string, c: Cmp, sub?: ReactNode) =>
-        n ? <KpiC key={label} label={label} n={c} fmt={fmtNum} sub={sub} /> : <div key={label} title={e.numbers}><KpiC label={label} n={null} sub="Couldn't read this" /></div>;
+        n ? <KpiC key={label} label={label} n={c} fmt={fmtNum} sub={sub} /> : <BrokenKpi key={label} label={label} why={e.numbers} />;
       return (
         <>
           <div className="kpis">
@@ -133,18 +125,18 @@ function Activity() {
       const a = d.active, now = d.now, ret = d.returning, st = d.stayed;
       const people = (label: string, who: "accounts" | "guests") =>
         a ? <KpiC label={label} n={a[who].total} fmt={fmtNum} sub={`Web ${fmtNum(val(a[who].web))} · App ${fmtNum(val(a[who].app))}`} />
-          : <div title={e.active}><KpiC label={label} n={null} sub="Couldn't read this" /></div>;
+          : <BrokenKpi label={label} why={e.active} />;
       const rate = (who: "accounts" | "guests") => {
         const r = ret?.[who];
         return r ? <KpiC label={`Returning (${who})`} n={{ value: val(r.came_back), prev: null, change: null }} fmt={(v) => `${fmtNum(v)} of ${fmtNum(val(r.active))}`}
                          sub={`${pct(val(r.came_back), val(r.active))} used Bookkr on a later day than their first`} />
-          : <div title={e.returning}><KpiC label={`Returning (${who})`} n={null} sub="Couldn't read this" /></div>;
+          : <BrokenKpi label={`Returning (${who})`} why={e.returning} />;
       };
       const stayed = (who: "accounts" | "guests") => {
         const r = st?.[who];
         return r ? <KpiC label={`Stayed (${who})`} n={{ value: val(r.stayed), prev: null, change: null }} fmt={(v) => `${fmtNum(v)} of ${fmtNum(val(r.cohort))}`}
                          sub={`${pct(val(r.stayed), val(r.cohort))} of the period before came back`} />
-          : <div title={e.stayed}><KpiC label={`Stayed (${who})`} n={null} sub="Couldn't read this" /></div>;
+          : <BrokenKpi label={`Stayed (${who})`} why={e.stayed} />;
       };
       const key = (who: "accounts" | "guests") => (plat === "all" ? who : `${who}_${plat}`);
       return (
@@ -256,7 +248,7 @@ function Wallet() {
     <Shell q={q}>{(d) => {
       const e: Record<string, string> = d.errors ?? {};
       const o = d.outstanding;
-      const broken = (label: string, why?: string) => <div key={label} title={why}><KpiC label={label} n={null} sub="Couldn't read this" /></div>;
+      const broken = (label: string, why?: string) => <BrokenKpi key={label} label={label} why={why} />;
       const hs = d.voucher_holders_spent;
       return (
         <>

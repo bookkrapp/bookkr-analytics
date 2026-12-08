@@ -3,26 +3,20 @@
 // 8 characters of their id: never a name or email.
 import { useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { useApi } from "../api";
-import { Card, ErrorBox, KpiC, Loading, Table } from "../components";
+import { isFor, useApi } from "../api";
+import { Broken, BrokenKpi, Card, ErrorBox, KpiC, Loading, Pager, Table } from "../components";
 import { useFilters } from "../filters";
-import { fmtIST, fmtNum, fmtPct } from "../format";
+import { fmtIST, fmtISTClock, fmtNum, fmtPct } from "../format";
 import { PageHeader } from "../nav";
 
 const PAGE = 50;
 const STAGES: [string, string][] = [["formed", "Formed"], ["planned", "Trip plan"], ["searched", "Flight search with results"], ["booked", "Booked"]];
 const stageLabel = (s: string) => STAGES.find(([k]) => k === s)?.[1] ?? s;
-const updatedAt = (s?: string) =>
-  s ? new Date(s).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
-/** The answer's `range` is the one the request asked for. */
-const isFor = (range: any, want: Record<string, string | number>) =>
-  want.from ? range?.preset === "custom" && range.from === want.from && range.to === want.to : range?.preset === want.range;
 const lower = (s?: string | null) => (s ? s.replace(/_/g, " ").toLowerCase() : "—");
 const bookedText = (b: any) => {
   const parts = [b?.flights ? `${b.flights} flight${b.flights > 1 ? "s" : ""}` : "", b?.hotels ? `${b.hotels} hotel${b.hotels > 1 ? "s" : ""}` : ""].filter(Boolean);
   return parts.length ? parts.join(" + ") : "—";
 };
-const Broken = ({ title }: { title?: string }) => <span className="muted" title={title}>Couldn't read this</span>;
 
 function GroupDetail({ id, onClose }: { id: string; onClose: () => void }) {
   const nav = useNavigate();
@@ -41,7 +35,7 @@ function GroupDetail({ id, onClose }: { id: string; onClose: () => void }) {
             Formed {fmtIST(g.formed_at)} · {fmtNum(g.members)} members · {fmtNum(g.people_messages)} messages from people · {fmtNum(g.bookkr_replies)} Bookkr replies · stage: {stageLabel(g.stage)}
             {g.creator && <> · started by {g.creator.guest ? "guest " : ""}{g.creator.id_short ?? "—"}</>}
           </div>
-        ) : <Broken title={errors.group} />}
+        ) : <Broken why={errors.group} />}
         <div>
           <h3 style={{ margin: "0 0 6px" }}>Members</h3>
           {data.members ? (
@@ -53,7 +47,7 @@ function GroupDetail({ id, onClose }: { id: string; onClose: () => void }) {
                 { key: "joined_at", label: "Joined", render: (m) => fmtIST(m.joined_at) },
                 { key: "left_at", label: "Left", render: (m) => (m.left_at ? fmtIST(m.left_at) : "—") },
               ]} />
-          ) : <Broken title={errors.members} />}
+          ) : <Broken why={errors.members} />}
         </div>
         <div>
           <h3 style={{ margin: "0 0 6px" }}>Invites</h3>
@@ -64,7 +58,7 @@ function GroupDetail({ id, onClose }: { id: string; onClose: () => void }) {
                 { key: "sent", label: "Sent", num: true },
                 { key: "used", label: "Used", num: true },
               ]} />
-          ) : <Broken title={errors.invites} />}
+          ) : <Broken why={errors.invites} />}
         </div>
         <div>
           <h3 style={{ margin: "0 0 6px" }}>Bookings</h3>
@@ -77,7 +71,7 @@ function GroupDetail({ id, onClose }: { id: string; onClose: () => void }) {
                 { key: "created_at", label: "Made", render: (b) => fmtIST(b.created_at) },
                 { key: "amount_inr", label: "Amount", num: true, render: (b) => (b.amount_inr == null ? "—" : `₹${fmtNum(b.amount_inr)}`) },
               ]} />
-          ) : <Broken title={errors.bookings} />}
+          ) : <Broken why={errors.bookings} />}
         </div>
       </div>
     </Card>
@@ -115,7 +109,7 @@ export default function Groups() {
 
   const errors: Record<string, string> = data.errors ?? {};
   const { numbers, conversion, list } = data;
-  const broken = (label: string) => <div title={errors.numbers} key={label}><KpiC label={label} n={null} sub="Couldn't read this" /></div>;
+  const broken = (label: string) => <BrokenKpi key={label} label={label} why={errors.numbers} />;
   const kpi = (label: string, key: string, sub?: string) =>
     numbers ? <KpiC key={label} label={label} n={numbers[key]} fmt={fmtNum} sub={sub} /> : broken(label);
   const last = list ? Math.min(offset + list.length, data.total) : 0;
@@ -123,7 +117,7 @@ export default function Groups() {
   return (
     <div style={{ display: "grid", gap: 14 }}>
       {head}
-      <div className="muted small">{data.range?.label} · Updated {updatedAt(data.read_at)}</div>
+      <div className="muted small">{data.range?.label} · Updated {fmtISTClock(data.read_at)}</div>
 
       <div className="muted small">Activity tiles count what happened in this period, in any group (also groups formed earlier).</div>
       <div className="kpis">
@@ -146,7 +140,7 @@ export default function Groups() {
               { key: "groups", label: "Groups", num: true, render: (c) => fmtNum(c.groups) },
               { key: "pct", label: "From the stage before", num: true, render: (c) => fmtPct(c.pct) },
             ]} />
-        ) : <Broken title={errors.groups} />}
+        ) : <Broken why={errors.groups} />}
       </Card>
 
       {open && <GroupDetail key={open} id={open} onClose={() => set("g", null)} />}
@@ -171,13 +165,9 @@ export default function Groups() {
                 { key: "last_activity", label: "Last activity", render: (g) => fmtIST(g.last_activity) },
                 { key: "stage", label: "Stage", render: (g) => stageLabel(g.stage) },
               ]} />
-            <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 12, flexWrap: "wrap" }}>
-              <button className="btn" disabled={offset === 0} onClick={() => set("offset", offset - PAGE > 0 ? String(offset - PAGE) : null)}>← Newer</button>
-              <button className="btn" disabled={offset + PAGE >= data.total} onClick={() => set("offset", String(offset + PAGE))}>Older →</button>
-              <span className="muted small">{data.total ? `${fmtNum(offset + 1)}–${fmtNum(last)} of ${fmtNum(data.total)}` : "0 groups"}</span>
-            </div>
+            <Pager offset={offset} total={data.total} limit={PAGE} onChange={(o) => set("offset", o > 0 ? String(o) : null)} prev="← Newer" next="Older →" noun="groups" />
           </>
-        ) : <Broken title={errors.groups} />}
+        ) : <Broken why={errors.groups} />}
       </Card>
 
       <div className="muted small">{fmtNum(data.excluded_accounts)} team and test accounts left out. Click a group for its members and invites.</div>

@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useApi } from "../api";
 import { useFilters } from "../filters";
 import { JOURNEYS } from "../journeys";
-import { Card, ErrorBox, Loading, Table } from "../components";
+import { Card, ErrorBox, Loading, Pager, Table } from "../components";
 import { fmtIST, fmtNum } from "../format";
 import { PageHeader } from "../nav";
 
@@ -75,11 +75,7 @@ export default function Conversations() {
                  { key: "booked", label: "Booked", render: (r) => (r.booked ? `Yes${r.product_booked ? ` (${r.product_booked})` : ""}` : "—") },
                  { key: "is_group", label: "Group", render: (r) => (r.is_group ? "Group" : "—") },
                ]} />
-        <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 12, flexWrap: "wrap" }}>
-          <button className="btn" disabled={offset === 0} onClick={() => set("offset", String(Math.max(0, offset - PAGE)))}>← Newer</button>
-          <button className="btn" disabled={offset + PAGE >= data.total} onClick={() => set("offset", String(offset + PAGE))}>Older →</button>
-          <span className="muted small">{data.total ? `${fmtNum(offset + 1)}–${fmtNum(last)} of ${fmtNum(data.total)}` : "0 chats"}</span>
-        </div>
+        <Pager offset={offset} total={data.total} limit={PAGE} onChange={(o) => set("offset", String(o))} prev="← Newer" next="Older →" noun="chats" />
       </>
     );
   };

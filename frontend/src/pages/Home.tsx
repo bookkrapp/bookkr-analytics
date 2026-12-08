@@ -1,22 +1,15 @@
 // Home: the live board. Bookings, sign-ups and tickets follow the range picker; "now" numbers ignore it.
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { useApi } from "../api";
-import { Card, ErrorBox, KpiC, Loading, TimeLines } from "../components";
+import { isFor, useApi } from "../api";
+import { BrokenKpi, Card, ErrorBox, KpiC, Loading, NowTag, TimeLines } from "../components";
 import type { Cmp } from "../components";
 import { useFilters } from "../filters";
-import { fmtINR, fmtNum } from "../format";
+import { fmtINR, fmtISTClock, fmtNum } from "../format";
 import { age } from "./NeedsAction";
 
-const Now = () => <span className="now-tag">now</span>;
 /** The API lists at most this many paid-not-booked rows (readers/payments.py LIST_LIMIT). */
 const LIST_LIMIT = 20;
 const num = (c: Cmp) => (c?.value == null ? 0 : c.value);
-/** "Updated 14:32:05": read_at is UTC, shown in IST. */
-const updatedAt = (s?: string) =>
-  s ? new Date(s).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
-/** The answer's `range` is the one the request asked for (`rangeParams()`: a preset, or custom from/to). */
-export const isFor = (range: any, want: Record<string, string | number>) =>
-  want.from ? range?.preset === "custom" && range.from === want.from && range.to === want.to : range?.preset === want.range;
 
 export default function Home() {
   const { rangeParams } = useFilters();
@@ -38,9 +31,7 @@ export default function Home() {
 
   /** A tile whose section couldn't be read: "—", a reason in the title, and a plain sub. */
   const broken = (label: string, section: string) => (
-    <div title={errors[section]} key={label}>
-      <KpiC label={label} n={null} sub="Couldn't read this" />
-    </div>
+    <BrokenKpi key={label} label={label} why={errors[section]} />
   );
   const bookingTile = (label: string, kind: "flights" | "hotels") => {
     const b = bookings?.[kind];
@@ -76,7 +67,7 @@ export default function Home() {
   // A check that couldn't be read is said, even when another line shows (money at risk must never vanish silently)
   const naErrors = ["paid_not_booked", "stuck", "support_now"].filter((k) => errors[k]);
   const naNote = naErrors.length > 0 && (
-    <div className="muted small" title={naErrors.map((k) => `${k}: ${errors[k]}`).join("\n")}>Couldn't read needs-action <Now /></div>
+    <div className="muted small" title={naErrors.map((k) => `${k}: ${errors[k]}`).join("\n")}>Couldn't read needs-action <NowTag /></div>
   );
   const exclErrors = ["excluded_emails", "excluded_domains"].filter((k) => errors[k]);
 
@@ -93,7 +84,7 @@ export default function Home() {
   return (
     <div style={{ display: "grid", gap: 14 }}>
       <div className="muted small">
-        {data.range?.label} · Updated {updatedAt(data.read_at)}
+        {data.range?.label} · Updated {fmtISTClock(data.read_at)}
       </div>
 
       <div className="kpis">
@@ -105,14 +96,14 @@ export default function Home() {
         {support
           ? <KpiC label="Support tickets raised" n={support.raised} fmt={fmtNum}
               sub={sn
-                ? <><Link to={`/support${search}`}>Support →</Link> · Open {fmtNum(sn.open)} · Awaiting reply {fmtNum(sn.awaiting)}{sn.oldest_wait_min != null ? ` (oldest ${age(sn.oldest_wait_min)})` : ""} <Now /></>
+                ? <><Link to={`/support${search}`}>Support →</Link> · Open {fmtNum(sn.open)} · Awaiting reply {fmtNum(sn.awaiting)}{sn.oldest_wait_min != null ? ` (oldest ${age(sn.oldest_wait_min)})` : ""} <NowTag /></>
                 : "Open and waiting counts couldn't be read"} />
           : broken("Support tickets raised", "support")}
       </div>
 
       {lines.length > 0 && (
         <section className="card" style={{ borderColor: "var(--critical)" }}>
-          <div className="card-head"><h2 style={{ color: "var(--bad-text)" }}>Needs action <Now /></h2></div>
+          <div className="card-head"><h2 style={{ color: "var(--bad-text)" }}>Needs action <NowTag /></h2></div>
           <div style={{ display: "grid", gap: 6 }}>
             {lines.map((l) => l.items ? (
               <details key={l.text}>
@@ -138,23 +129,23 @@ export default function Home() {
           <div>
             {sv ? (
               <span>
-                <Link to={`/tech/services${search}`}>{sv.overall?.level === "up" ? "All services OK" : <>{sv.overall?.label}{bad.length ? `: ${bad.map((r: any) => r.name).join(", ")}` : ""}</>} →</Link> <Now />
+                <Link to={`/tech/services${search}`}>{sv.overall?.level === "up" ? "All services OK" : <>{sv.overall?.label}{bad.length ? `: ${bad.map((r: any) => r.name).join(", ")}` : ""}</>} →</Link> <NowTag />
               </span>
-            ) : svc.error ? <span className="muted">Service status unavailable <Now /></span> : <span className="muted">Checking services… <Now /></span>}
+            ) : svc.error ? <span className="muted">Service status unavailable <NowTag /></span> : <span className="muted">Checking services… <NowTag /></span>}
           </div>
           <div>
             {live?.active_now
-              ? <>Active now: {fmtNum(act?.total)} accounts · {fmtNum(actG?.total)} guests <Now /></>
-              : <span className="muted" title={errors.active_now}>Active now: couldn't read this <Now /></span>}
+              ? <>Active now: {fmtNum(act?.total)} accounts · {fmtNum(actG?.total)} guests <NowTag /></>
+              : <span className="muted" title={errors.active_now}>Active now: couldn't read this <NowTag /></span>}
           </div>
           <div>
             {live?.users
-              ? <>Today {fmtNum(ua?.today ?? 0)} accounts · {fmtNum(ug?.today ?? 0)} guests (yesterday {fmtNum(ua?.yesterday ?? 0)} accounts · {fmtNum(ug?.yesterday ?? 0)} guests) <Now /></>
-              : <span className="muted" title={errors.users}>Today: couldn't read this <Now /></span>}
+              ? <>Today {fmtNum(ua?.today ?? 0)} accounts · {fmtNum(ug?.today ?? 0)} guests (yesterday {fmtNum(ua?.yesterday ?? 0)} accounts · {fmtNum(ug?.yesterday ?? 0)} guests) <NowTag /></>
+              : <span className="muted" title={errors.users}>Today: couldn't read this <NowTag /></span>}
           </div>
           {(wk || wkG) && (
             <div>
-              This week {fmtNum(num(wk))} accounts{wk?.change ? ` (${wk.change} vs the week before)` : ""} · {fmtNum(num(wkG))} guests{wkG?.change ? ` (${wkG.change})` : ""} <Now />
+              This week {fmtNum(num(wk))} accounts{wk?.change ? ` (${wk.change} vs the week before)` : ""} · {fmtNum(num(wkG))} guests{wkG?.change ? ` (${wkG.change})` : ""} <NowTag />
             </div>
           )}
         </div>

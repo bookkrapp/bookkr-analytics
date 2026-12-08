@@ -4,9 +4,9 @@ import { Fragment, ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { getJSON } from "../api";
 import { ErrorBox, Loading, Table } from "../components";
-import { fmtIST, fmtINR, fmtNum } from "../format";
+import { fmtIST, fmtINR, fmtNum, humanize } from "../format";
 
-export const NO_CHAT = "No chat recorded for this booking (made before Aug 2026, outside chat, or a web retry)";
+const NO_CHAT = "No chat recorded for this booking (made before Aug 2026, outside chat, or a web retry)";
 const dash = (v: ReactNode) => (v === null || v === undefined || v === "" ? "—" : v);
 const yn = (v: boolean | null | undefined) => (v == null ? "—" : v ? "yes" : "no");
 /** Airport-local time as written by the airline ("2026-12-22T21:25"), shown without a time zone. */
@@ -17,7 +17,6 @@ const local = (s?: string | null) => {
   if (!m || !mon) return s;
   return `${m[3]} ${mon}${m[4] ? ` ${m[4]}:${m[5]}` : ""}`;
 };
-const label = (s?: string | null) => (s ? s.replace(/_/g, " ").toLowerCase() : "—");
 
 function Sec({ title, children }: { title: string; children: ReactNode }) {
   return <section className="detail-sec"><h3>{title}</h3>{children}</section>;
@@ -75,14 +74,14 @@ function Body({ d, product, onOpen }: { d: any; product: string; onOpen: (p: str
   const events: Ev[] = [];
   const o = pay.order;
   if (o) {
-    events.push({ at: o.authorized_at, text: `Order ${label(o.status)}: authorised ${fmtINR(o.amount_inr)}` });
+    events.push({ at: o.authorized_at, text: `Order ${humanize(o.status)}: authorised ${fmtINR(o.amount_inr)}` });
     if (o.captured_at) events.push({ at: o.captured_at, text: "Payment captured" });
     if (o.voided_at) events.push({ at: o.voided_at, text: "Payment voided" });
   }
   (pay.attempts ?? []).forEach((a: any) => events.push({
-    at: a.at, text: `Attempt by ${a.method ?? "—"}: ${label(a.status)}, ${fmtINR(a.amount_inr)}${a.error ? ` (${a.error})` : ""}` }));
-  (pay.refunds ?? []).forEach((r: any) => events.push({ at: r.at, text: `Refund ${label(r.status)}: ${fmtINR(r.amount_inr)}` }));
-  (pay.wallet ?? []).forEach((w: any) => events.push({ at: w.at, text: `Wallet ${label(w.kind)} ${label(w.status)}: ${fmtINR(w.amount_inr)}` }));
+    at: a.at, text: `Attempt by ${a.method ?? "—"}: ${humanize(a.status)}, ${fmtINR(a.amount_inr)}${a.error ? ` (${a.error})` : ""}` }));
+  (pay.refunds ?? []).forEach((r: any) => events.push({ at: r.at, text: `Refund ${humanize(r.status)}: ${fmtINR(r.amount_inr)}` }));
+  (pay.wallet ?? []).forEach((w: any) => events.push({ at: w.at, text: `Wallet ${humanize(w.kind)} ${humanize(w.status)}: ${fmtINR(w.amount_inr)}` }));
   (pay.webhooks ?? []).forEach((w: any) => events.push({ at: w.at, text: `Webhook: ${w.event}` }));
   events.sort((a, c) => (a.at ?? "").localeCompare(c.at ?? ""));
   const payMissing = !o && pay.attempts == null && pay.webhooks == null;
@@ -96,7 +95,7 @@ function Body({ d, product, onOpen }: { d: any; product: string; onOpen: (p: str
       )}
       <Sec title="Summary">
         <KV rows={[
-          ["Status", label(b.status)],
+          ["Status", humanize(b.status)],
           ["Created", fmtIST(b.created_at)],
           ...(hotel ? [] : [["Ticketed", fmtIST(b.ticketed_at)] as [string, ReactNode]]),
           ["Cancelled", b.cancelled_at ? fmtIST(b.cancelled_at) : null],
@@ -128,7 +127,7 @@ function Body({ d, product, onOpen }: { d: any; product: string; onOpen: (p: str
       ) : (
         <Sec title="Flights">
           <Table cards empty="—" rows={b.legs ?? []} cols={[
-            { key: "direction", label: "Direction", render: (r) => label(r.direction) },
+            { key: "direction", label: "Direction", render: (r) => humanize(r.direction) },
             { key: "route", label: "Route", render: (r) => `${r.from ?? "—"} → ${r.to ?? "—"}` },
             { key: "departure_time", label: "Departs (local)", render: (r) => local(r.departure_time) },
             { key: "arrival_time", label: "Arrives (local)", render: (r) => local(r.arrival_time) },
@@ -174,7 +173,7 @@ function Body({ d, product, onOpen }: { d: any; product: string; onOpen: (p: str
             {(d.also_in_chat as any[]).map((x) => (
               <div key={x.product + x.id}>
                 <button className="link-btn" onClick={() => onOpen(x.product, x.id)}>
-                  {x.product === "hotels" ? "Hotel" : "Flight"} · {label(x.status)}
+                  {x.product === "hotels" ? "Hotel" : "Flight"} · {humanize(x.status)}
                 </button>
               </div>
             ))}

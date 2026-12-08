@@ -46,3 +46,10 @@ export function delta(cur?: number | null, prev?: number | null): number | null 
 
 export const shortId = (id?: string | null) =>
   !id ? "—" : id.startsWith("guest_") ? `g·${id.slice(6, 12)}` : id.slice(0, 8);
+
+/** "14:32:05" in India time, from a UTC timestamp such as read_at. */
+export const fmtISTClock = (s?: string | null) =>
+  s ? new Date(s).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
+
+/** snake_case to words: "payment_failed" becomes "payment failed". */
+export const humanize = (s?: string | null) => (s ? s.replace(/_/g, " ").toLowerCase() : "—");

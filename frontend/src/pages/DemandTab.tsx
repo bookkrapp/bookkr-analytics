@@ -1,9 +1,8 @@
 // Bookings › Demand: what people search for against what they book (GET /api/bookings/demand).
-import { useApi } from "../api";
+import { isFor, useApi } from "../api";
 import { Card, ErrorBox, KpiC, Loading, Table } from "../components";
 import { useFilters } from "../filters";
 import { fmtNum } from "../format";
-import { isFor } from "./bookingsShared";
 
 function Top({ title, rows, head, missing }: { title: string; rows: any[] | null | undefined; head: string; missing?: string }) {
   return (
@@ -26,15 +25,14 @@ export default function DemandTab() {
   if (!data) return null;
   if (!isFor(data.range, rangeParams())) return loading || !error ? <Loading /> : <ErrorBox error={error} />;
   const n = data.numbers, errs: Record<string, string> = data.errors ?? {};
-  const per = (v: any) => `${v}`;
   return (
     <div style={{ display: "grid", gap: 14 }}>
       {n ? (
         <div className="kpis">
           <KpiC label="Flight searches" n={n.flight_searches} fmt={fmtNum} />
           <KpiC label="Hotel searches" n={n.hotel_searches} fmt={fmtNum} />
-          <KpiC label="Flights booked per 100 searches" n={n.flights_per_100} fmt={per} />
-          <KpiC label="Hotels booked per 100 searches" n={n.hotels_per_100} fmt={per} />
+          <KpiC label="Flights booked per 100 searches" n={n.flights_per_100} />
+          <KpiC label="Hotels booked per 100 searches" n={n.hotels_per_100} />
         </div>
       ) : <ErrorBox error={errs.numbers ?? "numbers couldn't be read"} />}
       <div className="cols2">

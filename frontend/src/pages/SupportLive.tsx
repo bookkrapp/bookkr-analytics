@@ -1,18 +1,12 @@
 // Support, live (spec 5.10): raised and closed (compared), who is waiting now, raised vs closed per day, the tickets.
 // A ticket row opens nothing: ticket text stays in Bookkr admin.
-import { useApi } from "../api";
-import { Card, ErrorBox, KpiC, Loading, Table, TimeLines } from "../components";
+import { isFor, useApi } from "../api";
+import { BrokenKpi, Card, ErrorBox, KpiC, Loading, NowTag, Table, TimeLines } from "../components";
 import { useFilters } from "../filters";
-import { fmtIST, fmtNum } from "../format";
+import { fmtIST, fmtISTClock, fmtNum } from "../format";
 import { PageHeader } from "../nav";
 import { age } from "./NeedsAction";
 
-const Now = () => <span className="now-tag">now</span>;
-const updatedAt = (s?: string) =>
-  s ? new Date(s).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
-/** The answer's `range` is the one the request asked for. */
-const isFor = (range: any, want: Record<string, string | number>) =>
-  want.from ? range?.preset === "custom" && range.from === want.from && range.to === want.to : range?.preset === want.range;
 const hours = (h?: number | null) => (h == null ? "—" : h < 48 ? `${h} h` : `${Math.round((h / 24) * 10) / 10} days`);
 
 export default function SupportLive() {
@@ -29,14 +23,14 @@ export default function SupportLive() {
   const errors: Record<string, string> = data.errors ?? {};
   const { numbers, now, median_hours_to_close: median, daily, tickets } = data;
   const broken = (label: string, section: string) => (
-    <div title={errors[section]} key={label}><KpiC label={label} n={null} sub="Couldn't read this" /></div>
+    <BrokenKpi key={label} label={label} why={errors[section]} />
   );
   const chart = daily && daily.length >= 2 ? daily : null;
 
   return (
     <div style={{ display: "grid", gap: 14 }}>
       {head}
-      <div className="muted small">{data.range?.label} · Updated {updatedAt(data.read_at)}</div>
+      <div className="muted small">{data.range?.label} · Updated {fmtISTClock(data.read_at)}</div>
 
       <div className="kpis">
         {numbers ? <KpiC label="Tickets raised" n={numbers.raised} fmt={fmtNum} /> : broken("Tickets raised", "numbers")}
@@ -48,7 +42,7 @@ export default function SupportLive() {
         </div>
       </div>
 
-      <Card title={<>Open now <Now /></>}>
+      <Card title={<>Open now <NowTag /></>}>
         {now ? (
           <div style={{ display: "grid", gap: 6 }}>
             <div>Not closed: {fmtNum(now.open)}</div>

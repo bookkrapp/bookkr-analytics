@@ -2,7 +2,7 @@ import { ReactNode, useEffect, useRef, useState } from "react";
 import {
   Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { delta, fmtDate } from "./format";
+import { delta, fmtDate, fmtNum } from "./format";
 import { useFilters } from "./filters";
 import { apiFetch } from "./api";
 import { G } from "./glossary";
@@ -309,6 +309,33 @@ export function Table({ cols, rows, onRow, empty, cards }: {
         </tbody>
       </table>
       </div>
+    </div>
+  );
+}
+
+/** A section that couldn't be read: muted text, the reason on hover. */
+export const Broken = ({ why }: { why?: string }) => <div className="muted" title={why}>Couldn't read this</div>;
+
+/** A tile whose section couldn't be read: "—", a plain sub, the reason on hover. */
+export const BrokenKpi = ({ label, why }: { label: string; why?: string }) => (
+  <div title={why}><KpiC label={label} n={null} sub="Couldn't read this" /></div>
+);
+
+/** The small "now" tag beside live numbers. */
+export const NowTag = () => <span className="now-tag">now</span>;
+
+/** Previous/Next with "a–b of N". The page keeps its own offset and gets the new one through onChange. */
+export function Pager({ offset, total, limit, onChange, loading, prev = "Previous", next = "Next", noun, compact }: {
+  offset: number; total?: number | null; limit: number; onChange: (offset: number) => void; loading?: boolean;
+  prev?: string; next?: string; /** what is counted, for the empty "0 chats" text */ noun: string; /** tighter spacing */ compact?: boolean;
+}) {
+  return (
+    <div style={{ display: "flex", gap: compact ? 8 : 10, alignItems: "center", marginTop: compact ? 10 : 12, flexWrap: "wrap" }}>
+      <button className="btn" disabled={offset === 0 || loading} onClick={() => onChange(Math.max(0, offset - limit))}>{prev}</button>
+      <button className="btn" disabled={total == null || offset + limit >= total || loading} onClick={() => onChange(offset + limit)}>{next}</button>
+      <span className="muted small">
+        {total ? `${fmtNum(offset + 1)}–${fmtNum(Math.min(offset + limit, total))} of ${fmtNum(total)}` : `0 ${noun}`}
+      </span>
     </div>
   );
 }

@@ -4,14 +4,13 @@ import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useApi } from "../api";
 import { Card, ErrorBox, Loading, Table } from "../components";
-import { fmtINR, fmtIST, fmtNum } from "../format";
+import { fmtINR, fmtIST, fmtNum, humanize } from "../format";
 
-const label = (s?: string | null) => (s ? s.replace(/_/g, " ").toLowerCase() : "—");
 const ROLE: Record<string, string> = { USER: "Customer", ASSISTANT: "Bookkr", SYSTEM: "System" };
 
 function Message({ m }: { m: any }) {
   const [show, setShow] = useState(false);
-  const role = ROLE[String(m.role).toUpperCase()] ?? label(m.role);
+  const role = ROLE[String(m.role).toUpperCase()] ?? humanize(m.role);
   const sum = m.card_summary;
   return (
     <div className={`msg${String(m.role).toUpperCase() === "USER" ? " user" : ""}`}>
@@ -74,7 +73,7 @@ export default function Chat() {
               <Table cards empty="No bookings from this chat." rows={bookings}
                 onRow={(r) => nav(`/bookings/bookings?b=${r.product}:${encodeURIComponent(r.id)}`)} cols={[
                   { key: "product", label: "Product", render: (r) => (r.product === "hotels" ? "Hotel" : "Flight") },
-                  { key: "status", label: "Status", render: (r) => label(r.status) },
+                  { key: "status", label: "Status", render: (r) => humanize(r.status) },
                   { key: "amount_inr", label: "Amount", num: true, render: (r) => fmtINR(r.amount_inr) },
                   { key: "created_at", label: "Created", render: (r) => fmtIST(r.created_at) },
                 ]} />

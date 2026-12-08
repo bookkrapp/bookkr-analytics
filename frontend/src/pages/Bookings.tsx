@@ -2,13 +2,13 @@
 // Filters live in the URL (?product=&status=&user=&b=product:id) so Home tiles, the user link and chats can link here.
 import { ReactNode, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { useApi } from "../api";
-import { Card, ErrorBox, Loading, Table, TimeLines } from "../components";
+import { isFor, useApi } from "../api";
+import { Card, ErrorBox, Loading, Pager, Table, TimeLines } from "../components";
 import type { Cmp } from "../components";
 import { useFilters } from "../filters";
-import { fmtINR, fmtINRShort, fmtIST, fmtNum } from "../format";
+import { fmtINR, fmtINRShort, fmtIST, fmtNum, humanize } from "../format";
 import { PageHeader, useSub } from "../nav";
-import { Chips, isFor } from "./bookingsShared";
+import { Chips } from "./bookingsShared";
 import { BookingDetail } from "./BookingDetail";
 import PaymentsTab from "./PaymentsTab";
 import DemandTab from "./DemandTab";
@@ -18,7 +18,6 @@ const STATUS: [string, string][] = [["all", "All attempts"], ["confirmed", "Conf
 const PRODUCT: [string, string][] = [["all", "Both"], ["flights", "Flights"], ["hotels", "Hotels"]];
 const PAGE = 50;
 const METRIC: ["count" | "gbv", string][] = [["count", "Count"], ["gbv", "GBV"]];
-const label = (s?: string | null) => (s ? s.replace(/_/g, " ").toLowerCase() : "—");
 
 export default function Bookings() {
   const sub = useSub("/bookings");
@@ -148,18 +147,12 @@ function BookingsTab({ sp, setParam, openDetail }: {
               { key: "amount_inr", label: "Amount", num: true, render: (r) => fmtINR(r.amount_inr) },
               { key: "wallet_inr", label: "Wallet", num: true, render: (r) => (r.wallet_inr ? fmtINR(r.wallet_inr) : "—") },
               { key: "status", label: "Status", render: (r) => (
-                <span title={r.failure_reason ?? undefined}>{label(r.status)}
+                <span title={r.failure_reason ?? undefined}>{humanize(r.status)}
                   {r.failure_reason && <div className="muted small wrap">{r.failure_reason}</div>}</span>) },
               { key: "user", label: "User", render: (r) => (r.guest ? `guest ${r.user}` : r.user) },
               { key: "chat", label: "Chat", render: (r) => (r.chat_session_id ? "yes" : "—") },
             ]} />
-            <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10, flexWrap: "wrap" }}>
-              <button className="btn" disabled={offset === 0 || list.loading} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Previous</button>
-              <button className="btn" disabled={total == null || offset + PAGE >= total || list.loading} onClick={() => setOffset(offset + PAGE)}>Next</button>
-              <span className="muted small">
-                {total ? `${fmtNum(offset + 1)}–${fmtNum(Math.min(offset + PAGE, total))} of ${fmtNum(total)}` : "0 bookings"}
-              </span>
-            </div>
+            <Pager offset={offset} total={total} limit={PAGE} onChange={setOffset} loading={list.loading} noun="bookings" compact />
           </div>
         )}
       </Card>

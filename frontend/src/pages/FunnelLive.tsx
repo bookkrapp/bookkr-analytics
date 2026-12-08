@@ -3,15 +3,14 @@
 // first time they are opened. The journey filter applies to the stages and to speed & effort.
 import { KeyboardEvent, ReactNode, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { getJSON, useApi } from "../api";
-import { Card, ErrorBox, Info, KpiC, Loading, Table } from "../components";
+import { getJSON, isFor, useApi } from "../api";
+import { Broken, BrokenKpi, Card, ErrorBox, Info, KpiC, Loading, Table } from "../components";
 import type { Cmp, TableCol } from "../components";
 import { useFilters } from "../filters";
 import { fmtIST, fmtNum, fmtPct } from "../format";
 import JourneyPick, { useJourney } from "../JourneyPick";
 import { JOURNEY_LABEL } from "../journeys";
 import { PageHeader } from "../nav";
-import { isFor } from "./Home";
 
 // "Booked" here counts chats STARTED in the range that have a confirmed booking (whenever it was made), so it differs
 // from the Bookings page, which counts bookings created in the range.
@@ -26,9 +25,6 @@ const one = (value: any): Cmp => ({ value, prev: null, change: null });
 const perHundred = (v: number) => v.toFixed(1);
 const share = (part?: number | null, whole?: number | null) => (part != null && whole ? `${((100 * part) / whole).toFixed(1)}%` : "—");
 const journeyName = (j: string) => (j ? JOURNEY_LABEL[j] ?? j : "all journeys");
-
-/** A section that couldn't be read; the reason shows on hover. */
-const Broken = ({ error }: { error?: string }) => <div className="muted" title={error}>Couldn't read this</div>;
 
 type ListSpec = { title: string; path: string; params: Record<string, any>; cols: TableCol[]; link: (r: any) => string | null };
 
@@ -79,7 +75,7 @@ function ListDrawer({ spec, onClose }: { spec: ListSpec; onClose: () => void }) 
           <h2>↘ {spec.title}</h2>
           <button className="btn" onClick={onClose}>Close</button>
         </div>
-        {err ? <ErrorBox error={err} /> : !page ? <Loading /> : listError ? <Broken error={listError} /> : (
+        {err ? <ErrorBox error={err} /> : !page ? <Loading /> : listError ? <Broken why={listError} /> : (
           <>
             <div className="muted small" style={{ marginBottom: 6 }}>{fmtNum(page.total)} in all · click a row to open its chat</div>
             <Table cards rows={page.rows} cols={spec.cols} empty="Nothing here."
@@ -133,7 +129,7 @@ function usePart(name: string, journey = "") {
   const { data, error, loading } = useApi("/api/funnel/part", { name, journey: journey || undefined });
   const fresh = data && isFor(data.range, rangeParams()) && (data.journey ?? "") === journey ? data : null;
   const wait = loading || !error ? <Loading /> : <ErrorBox error={error} />;
-  return { part: fresh, wait, broken: fresh && !fresh.data ? <Broken error={fresh.errors?.[name]} /> : null };
+  return { part: fresh, wait, broken: fresh && !fresh.data ? <Broken why={fresh.errors?.[name]} /> : null };
 }
 
 function Effort({ journey }: { journey: string }) {
@@ -277,7 +273,7 @@ export default function FunnelLive() {
           <div className="kpis">
             {HEADLINE.map(([label, pick, fmt, info]) => h
               ? <KpiC key={label} label={label} n={pick(h)} fmt={fmt} info={info} />
-              : <div key={label} title={errors.headline}><KpiC label={label} n={null} sub="Couldn't read this" /></div>)}
+              : <BrokenKpi key={label} label={label} why={errors.headline} />)}
           </div>
         )}
 
@@ -292,7 +288,7 @@ export default function FunnelLive() {
             <Bar key={s.stage} label={s.label} info={STAGE_INFO[s.stage]} n={s.chats} top={stages[0].chats} pct={s.pct_of_prev}
                  note={s.stage === 7 ? `${fmtPct(s.pct_of_start)} of chats` : `${fmtNum(s.stopped)} stopped here`}
                  onOpen={() => setDrill(stageList(s))} />
-          )) : <Broken error={errors.stages} />}
+          )) : <Broken why={errors.stages} />}
         </Card>
 
         <Fold title="Journeys compared" info="fl_journeys" ready={foldsReady}>
@@ -303,7 +299,7 @@ export default function FunnelLive() {
               { key: "booked", label: "Booked", num: true, render: (r) => fmtNum(r.booked) },
               { key: "booked_pct", label: "Booked %", num: true, render: (r) => fmtPct(r.booked_pct) },
             ]} />
-          ) : <Broken error={errors.journeys} />}
+          ) : <Broken why={errors.journeys} />}
         </Fold>
         <Fold title="Speed & effort" ready={foldsReady}><Effort journey={journey} /></Fold>
         <Fold title="Trip planning vs direct search" info="fl_planning" ready={foldsReady}><Planning /></Fold>
@@ -311,7 +307,7 @@ export default function FunnelLive() {
 
         {fresh && <div className="muted small">{fmtNum(fresh.excluded_accounts)} team and test accounts left out</div>}
       </div>
-      {drill && <ListDrawer key={`${drill.path}?${JSON.stringify(drill.params)}`} spec={drill} onClose={() => setDrill(null)} />}
+      {drill && <ListDrawer key={`${drill.path}?${JSON.stringify(drill.params)}#${JSON.stringify(rangeParams())}`} spec={drill} onClose={() => setDrill(null)} />}
     </>
   );
 }

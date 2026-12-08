@@ -2,8 +2,8 @@
 // Reads the laptop-run analysis in the shared `friction` data (GET /api/friction/report?range|from|to&group=).
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { apiFetch, useApi } from "../api";
-import { Bars, Card, Empty, ErrorBox, KpiC, Loading, Table } from "../components";
+import { apiFetch, isFor, useApi } from "../api";
+import { Bars, Broken, BrokenKpi, Card, Empty, ErrorBox, KpiC, Loading, Table } from "../components";
 import { useFilters } from "../filters";
 import { fmtIST, fmtNum } from "../format";
 import { Services } from "./Quality";
@@ -116,8 +116,6 @@ function FrictionTab({ sub }: { sub: Sub }) {
   );
 }
 
-const isFor = (range: any, want: Record<string, string | number>) =>
-  want.from ? range?.preset === "custom" && range.from === want.from && range.to === want.to : range?.preset === want.range;
 const dayFmt = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
 const indexed = (rows: any[]) => rows.map((r, i) => ({ ...r, id: i }));
 

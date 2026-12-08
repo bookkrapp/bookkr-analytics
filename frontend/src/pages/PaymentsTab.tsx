@@ -1,10 +1,10 @@
 // Bookings › Payments: Razorpay attempts, success rate, reasons and refunds (GET /api/bookings/payments and /payments/list).
 import { useState } from "react";
-import { useApi } from "../api";
-import { Card, ErrorBox, KpiC, Loading, Table, TimeLines } from "../components";
+import { isFor, useApi } from "../api";
+import { Card, ErrorBox, KpiC, Loading, Pager, Table, TimeLines } from "../components";
 import { useFilters } from "../filters";
 import { fmtINR, fmtIST, fmtNum } from "../format";
-import { Chips, isFor } from "./bookingsShared";
+import { Chips } from "./bookingsShared";
 
 const METHODS: [string, string][] = [["all", "All methods"], ["upi", "UPI"], ["card", "Card"], ["netbanking", "Netbanking"], ["other", "Other"]];
 const STATUSES: [string, string][] = [["all", "All"], ["succeeded", "Succeeded"], ["failed", "Failed"], ["pending", "Pending"]];
@@ -105,11 +105,7 @@ export default function PaymentsTab({ openDetail }: { openDetail: (product: stri
                 { key: "error", label: "Error", render: (r) => <span className="wrap">{r.error ?? "—"}</span> },
                 { key: "booking", label: "Booking", render: (r) => (r.product && r.booking_id ? (r.product === "hotels" ? "hotel ↗" : "flight ↗") : "—") },
               ]} />
-            <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10, flexWrap: "wrap" }}>
-              <button className="btn" disabled={offset === 0 || list.loading} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Previous</button>
-              <button className="btn" disabled={L.total == null || offset + PAGE >= L.total || list.loading} onClick={() => setOffset(offset + PAGE)}>Next</button>
-              <span className="muted small">{L.total ? `${fmtNum(offset + 1)}–${fmtNum(Math.min(offset + PAGE, L.total))} of ${fmtNum(L.total)}` : "0 attempts"}</span>
-            </div>
+            <Pager offset={offset} total={L.total} limit={PAGE} onChange={setOffset} loading={list.loading} noun="attempts" compact />
           </div>
         )}
       </Card>

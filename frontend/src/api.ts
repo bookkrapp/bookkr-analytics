@@ -27,6 +27,10 @@ export async function getJSON<T = any>(path: string, params: Record<string, any>
   return res.json();
 }
 
+/** The answer's `range` is the one the request asked for (`rangeParams()`: a preset, or custom from/to): never show one range's numbers under another's selection. */
+export const isFor = (range: any, want: Record<string, string | number>) =>
+  want.from ? range?.preset === "custom" && range.from === want.from && range.to === want.to : range?.preset === want.range;
+
 /** Responses kept per request URL: a repeat visit shows them at once, then re-fetches when older than CACHE_MS. */
 const CACHE_MS = 20_000;
 const cache = new Map<string, { data: unknown; at: number }>();
@@ -51,7 +55,9 @@ export function useApi<T = any>(path: string, extra: Record<string, any> = {}, o
       if (!quiet) setLoading(true);
       getJSON<T>(path, paramsRef.current)
         .then((d) => {
-          cache.set(key, { data: d, at: Date.now() });
+          // a partly failed answer is not kept: the server keeps those for less time on purpose
+          const partial = d && (d as any).errors && Object.keys((d as any).errors).length;
+          if (!partial) cache.set(key, { data: d, at: Date.now() });
           if (alive) { setData(d); setDataKey(key); setError(null); }
         })
         .catch((e) => alive && setError(e.message))
