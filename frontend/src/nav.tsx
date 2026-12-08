@@ -86,6 +86,7 @@ export const NAV_NEW: Section[] = [
   },
   { path: "/support", label: "Support", icon: "🎧", subs: [] },
   { path: "/conversations", label: "Conversations", icon: "💬", subs: [] },
+  { path: "/groups-live", label: "Groups", icon: "👥", subs: [] },
   {
     path: "/tech", label: "Tech & AI issues", icon: "🛠️", subs: [
       { key: "technical", label: "Technical", icon: "⚙️", question: "Which technical problems hurt users most, and what should engineering fix first?", applies: { date: true } },

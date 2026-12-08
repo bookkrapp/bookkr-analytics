@@ -9,6 +9,7 @@ import Funnel from "./pages/Funnel";
 import Ops from "./pages/Ops";
 import SupportLive from "./pages/SupportLive";
 import Conversations from "./pages/Conversations";
+import Groups from "./pages/Groups";
 import Ask from "./pages/Ask";
 import Users from "./pages/Users";
 import FrictionReview from "./pages/FrictionReview";
@@ -255,6 +256,7 @@ function Shell({ login, onLogout }: { login: boolean; onLogout: () => void }) {
             <Route path="/quality/:sub" element={<Quality />} />
             <Route path="/tracker" element={<Tracker />} />
             <Route path="/support" element={<SupportLive />} />
+            <Route path="/groups-live" element={<Groups />} />
             <Route path="/conversations" element={<Conversations />} />
             <Route path="/conversations/:id" element={<ToChat />} />
             <Route path="/ask" element={<Ask />} />

@@ -694,6 +694,10 @@ from .quality_api import router as _quality_router  # noqa: E402
 
 app.include_router(_quality_router)
 
+from .groups_api import router as _groups_router  # noqa: E402
+
+app.include_router(_groups_router)
+
 
 # Static frontend ------------------------------------------------------------
 
