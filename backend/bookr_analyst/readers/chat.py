@@ -22,6 +22,7 @@ _CARD_ITEMS = "coalesce(" + ", ".join(
     for k in CARD_LISTS) + ")"
 LIST_LIMIT = 50
 YES_NO = ("any", "yes", "no")
+PRODUCT_FILTERS = ("any", "flights", "hotels")
 
 # Bookkr gives every guest a `guest_` id; an older kind has a placeholder address on this domain (masking.py).
 _GUEST = """(left(c."userId", 6) = 'guest_' OR EXISTS (SELECT 1 FROM "User" gu
@@ -103,22 +104,41 @@ def read_llm(con, chat_id: str) -> list[dict]:
     return [{"task": r["task"], "calls": r["calls"], "failures": r["failures"], "avg_ms": r["avg_ms"]} for r in rows]
 
 
-def read_chat_list(con, start, end, excluded, booked: str, group: str, offset: int) -> dict:
+def read_chat_list(con, start, end, excluded, booked: str, group: str, offset: int,
+                   journey: str = "any", product: str = "any") -> dict:
     """One page (50, newest first) of the chats created in the window: `{rows, total}`, a row `{id, created_at, user:
     {id_short, guest}, messages, searches, booked, product_booked, is_group}`. `booked` and `group` are any, yes or
     no. Booked is a confirmed flight or hotel made from the chat; group is a group chat with two or more people.
-    `messages` counts the people's messages, `searches` flight and hotel searches. The counts are grouped over the
-    page only. Chats of excluded accounts (by the chat's creator) are left out."""
+    `journey` is any or one of the Funnel's journeys (readers/funnel.py: the chat's facts decide it); `product` is any,
+    flights or hotels: the chat has a confirmed flight (hotel) booking. `messages` counts the people's messages,
+    `searches` flight and hotel searches. The counts are grouped over the page only. Chats of excluded accounts (by the
+    chat's creator) are left out."""
+    from . import funnel  # funnel imports this module (list_page), so not at the top
     if booked not in YES_NO or group not in YES_NO:
         raise ValueError(f"unknown filter: {booked!r}, {group!r}")
+    if product not in PRODUCT_FILTERS:
+        raise ValueError(f"unknown product: {product!r}")
+    if journey != "any" and journey not in funnel.JOURNEYS:
+        raise ValueError(f"unknown journey: {journey!r}")
     # A filter is tested on every chat of the window; what is only shown is worked out for the page's 50.
     tests = [f"({'' if flag == 'yes' else 'NOT '}{test})" for flag, test in
              ((booked, f"({_FLIGHT_BOOKED} OR {_HOTEL_BOOKED})"), (group, _IS_GROUP)) if flag != "any"]
-    return list_page(con, f"""filtered AS (
+    if product != "any":
+        tests.append(_FLIGHT_BOOKED if product == "flights" else _HOTEL_BOOKED)
+    extra = "".join(" AND " + t for t in tests)
+    params = {"start": start, "end": end, "excluded": excluded, "offset": offset}
+    if journey == "any":
+        return list_page(con, f"""filtered AS (
         SELECT c.id, c."userId", c."createdAt" AS created
           FROM "ChatSession" c
-         WHERE {live.in_window('c."createdAt"')} AND {live.not_excluded('c."userId"')}{''.join(' AND ' + t for t in tests)}
-     )""", {"start": start, "end": end, "excluded": excluded, "offset": offset})
+         WHERE {live.in_window('c."createdAt"')} AND {live.not_excluded('c."userId"')}{extra}
+     )""", params)
+    # The Funnel's per-chat facts decide the journey; the other filters test the chat row they join.
+    params["journey"] = journey
+    ctes = f"""{funnel._facts()},
+     filtered AS (SELECT c.id, c."userId", fx.created FROM facts fx JOIN "ChatSession" c ON c.id = fx.id
+                   WHERE fx.journey = $journey{extra})"""
+    return funnel._once_more_if_slow(con, lambda: list_page(con, ctes, params))
 
 
 _FLIGHT_BOOKED = f"""EXISTS (SELECT 1 FROM "FlightBooking" f WHERE f."chatSessionId" = c.id AND {PRODUCTS['flights']['confirmed']})"""

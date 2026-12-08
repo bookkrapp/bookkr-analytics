@@ -101,12 +101,31 @@ def test_list_filters(env):
     body = env.client.get("/api/chats?range=7d&booked=yes&group=no&offset=50").json()
     assert body["total"] == 61 and body["offset"] == 50 and body["limit"] == 50 and body["rows"] == [{"id": "c1"}]
     args = env.calls["list"][0]
-    assert args[2:] == (["u1"], "yes", "no", 50)
+    assert args[2:] == (["u1"], "yes", "no", 50, "any", "any")
     env.client.get("/api/chats?range=7d")
-    assert env.calls["list"][1][3:] == ("any", "any", 0)
+    assert env.calls["list"][1][3:] == ("any", "any", 0, "any", "any")
 
 
-@pytest.mark.parametrize("query", ["booked=maybe", "group=x", "offset=-1"])
+def test_list_journey_and_product(env):
+    env.client.get("/api/chats?range=7d&journey=round_trip&product=hotels")
+    assert env.calls["list"][0][2:] == (["u1"], "any", "any", 0, "round_trip", "hotels")
+
+
+def test_list_cache_key_includes_the_new_filters(env):
+    for q in ("", "&journey=hotel", "&product=flights", "&journey=hotel", "&journey=hotel&product=flights"):
+        env.client.get("/api/chats?range=7d" + q)
+    assert len(env.calls["list"]) == 4  # the repeated journey=hotel request is served from the cache
+
+
+def test_detail_reads_on_two_connections(env, monkeypatch):
+    groups = []
+    real = live_page.read_parallel
+    monkeypatch.setattr(live_page, "read_parallel", lambda *g: (groups.append(len(g)), real(*g))[1])
+    assert env.client.get("/api/chats/c1").status_code == 200
+    assert groups == [2]
+
+
+@pytest.mark.parametrize("query", ["booked=maybe", "group=x", "offset=-1", "journey=nope", "product=cars"])
 def test_list_rejects_unknown_filters(env, query):
     assert env.client.get(f"/api/chats?{query}").status_code == 422
 
@@ -197,12 +216,28 @@ def test_list_sql_filters_and_groups():
         chat.read_chat_list(FakeCon(), START, END, EX, "maybe", "any", 0)
 
 
+def test_list_journey_and_product_sql():
+    con = FakeCon()
+    chat.read_chat_list(con, START, END, EX, "any", "no", 0, "hotel", "flights")
+    sql = con.sent[-1][0]
+    assert "facts fx JOIN \"ChatSession\" c" in sql and "fx.journey = $journey" in sql
+    assert "FROM \"FlightBooking\" f" in sql and con.sent[-1][1]["journey"] == "hotel"
+    con = FakeCon()
+    chat.read_chat_list(con, START, END, EX, "any", "any", 0, "any", "hotels")
+    assert "journey" not in con.sent[-1][1] and "HotelBookingState" in con.sent[-1][0]
+    for bad in (("bad", "any"), ("any", "cars")):
+        with pytest.raises(ValueError):
+            chat.read_chat_list(FakeCon(), START, END, EX, "any", "any", 0, *bad)
+
+
 CALLS = {
     "chat": lambda c: chat.read_chat(c, "c1"), "messages": lambda c: chat.read_messages(c, "c1"),
     "searches": lambda c: chat.read_searches(c, "c1"), "bookings": lambda c: chat.read_bookings(c, "c1"),
     "llm": lambda c: chat.read_llm(c, "c1"),
     **{f"list:{b}:{g}": (lambda c, b=b, g=g: chat.read_chat_list(c, START, END, EX, b, g, 0))
        for b in chat.YES_NO for g in chat.YES_NO},
+    "list:journey": lambda c: chat.read_chat_list(c, START, END, EX, "yes", "no", 0, "round_trip", "flights"),
+    "list:hotel": lambda c: chat.read_chat_list(c, START, END, EX, "any", "any", 0, "flight_hotel", "hotels"),
 }
 WHOLE_METADATA = re.compile(r'\bmetadata\b(?!\s*(->|#>))')
 
@@ -213,12 +248,15 @@ def test_no_personal_data_selected(name):
     CALLS[name](con)
     assert con.sent
     for sql, params in con.sent:
+        if sql.startswith(("SAVEPOINT", "ROLLBACK")):
+            continue
         assert isinstance(params, dict) and _placeholders(sql) == set(params)
         assert re.match(r"\s*(SELECT|WITH)\b", sql)
         assert not PERSONAL.search(_select_list(sql))
         # the user's email is only tested (LIKE) inside EXISTS; never anywhere else
         assert not re.search(r"\b(email|phone)\b|passwordHash", _strip_groups(sql, "EXISTS"))
-        assert not WHOLE_METADATA.search(sql)  # only the card sub-key of metadata
+        # only the card sub-key of metadata (its size, for the Funnel's facts, is fine)
+        assert not WHOLE_METADATA.search(sql.replace("pg_column_size(metadata)", ""))
         assert "recipientEmail" not in sql and "rawResponse" not in sql and "details" not in sql
 
 

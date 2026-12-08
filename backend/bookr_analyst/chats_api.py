@@ -12,12 +12,17 @@ from .readers.chat import LIST_LIMIT, read_bookings, read_chat, read_chat_list, 
 
 router = APIRouter(prefix="/api")
 
+from .readers.funnel import JOURNEYS
+
 Flag = Literal["any", "yes", "no"]
+Journey = Literal["any", *JOURNEYS]
+Product = Literal["any", "flights", "hotels"]
 
 
 @router.get("/chats")
 def chat_list(range: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None,
-              booked: Flag = "any", group: Flag = "any", offset: int = Query(0, ge=0)):
+              booked: Flag = "any", group: Flag = "any", journey: Journey = "any",
+              product: Product = "any", offset: int = Query(0, ge=0)):
     now = live_page.utcnow()
     r = live_page.range_or_400(range, frm, to, now)
 
@@ -25,13 +30,13 @@ def chat_list(range: str | None = None, frm: str | None = Query(None, alias="fro
         errors: dict[str, str] = {}
         ids = live.excluded_ids(errors)
         out, read_errors = live_page.read(
-            {"list": lambda con: read_chat_list(con, r.start, r.end, ids, booked, group, offset)})
+            {"list": lambda con: read_chat_list(con, r.start, r.end, ids, booked, group, offset, journey, product)})
         errors.update(read_errors)
         page = out["list"]
         return {"rows": page and page["rows"], "total": page and page["total"], "offset": offset, "limit": LIST_LIMIT,
                 "errors": errors}
 
-    key = f"{r.key}:{booked}:{group}:{offset}"
+    key = f"{r.key}:{booked}:{group}:{journey}:{product}:{offset}"
     return live_page.respond(f"chats list {key}", f"chats:list:{key}", compute)
 
 
@@ -42,9 +47,8 @@ def chat_detail(chat_id: str):
 
     def compute():
         out, errors = live_page.read_parallel(
-            {"chat": bind(read_chat), "messages": bind(read_messages)},
-            {"searches": bind(read_searches), "bookings": bind(read_bookings)},
-            {"llm": bind(read_llm)})
+            {"messages": bind(read_messages), "chat": bind(read_chat), "llm": bind(read_llm)},
+            {"searches": bind(read_searches), "bookings": bind(read_bookings)})
         if out["chat"] is None and "chat" not in errors:
             raise HTTPException(404, "No such chat")
         return {"chat": out["chat"], "messages": out["messages"], "searches": out["searches"],
