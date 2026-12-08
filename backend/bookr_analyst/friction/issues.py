@@ -27,8 +27,11 @@ BATCH = 30
 MAX_ATTEMPTS = 3
 SEV_W = {"high": 3, "medium": 2, "low": 1}
 CLOSED = ("fixed", "wont_fix", "not_issue")
-STATUSES = ("open", "in_progress", "fixed", "wont_fix", "not_issue")
-STATUS_LABEL = {"open": "Open", "in_progress": "Planned", "fixed": "Fixed", "wont_fix": "Won't fix", "not_issue": "Not an issue"}
+STATUSES = ("open", "todo", "in_progress", "fixed", "wont_fix", "not_issue")
+STATUS_LABEL = {"open": "Open", "todo": "To do", "in_progress": "In progress", "fixed": "Fixed", "wont_fix": "Won't fix",
+                "not_issue": "Not an issue"}
+BOARD = ("todo", "in_progress", "fixed")   # the Fix board's columns
+REMOVED_ISSUE = "AND NOT EXISTS (SELECT 1 FROM issues r WHERE r.id = i.issue_id AND r.removed_at IS NOT NULL)"
 GROUP_BUCKETS = {"technical": ("technical",), "ai": ("intent", "suggestion")}
 INTENT_LLM_OWNERS = {"unified_intent_extraction", "unified_chat_route", "hotel_intent_extraction",
                      "multi_city_intent", "multi_route_check", "soft_signals"}
@@ -376,7 +379,7 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
     pstart, pend = prev or (start - ((end - start) + timedelta(days=1)), start - timedelta(days=1))
     s, e, ps, pe = (x.isoformat() for x in (start, end, pstart, pend))
     jf, jp = journey_filter(journey)
-    jf += " " + group_filter(group)
+    jf += " " + group_filter(group) + " " + REMOVED_ISSUE      # a removed issue is in no view
     with conn() as c:
         cur = {r["id"]: dict(r) for r in c.execute(ISSUE_STATS.format(jf=jf), (s, e, *jp))}
         prev = {r["id"]: dict(r) for r in c.execute(ISSUE_STATS.format(jf=jf), (ps, pe, *jp))}
@@ -403,6 +406,7 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
         unassigned = c.execute(f"""SELECT count(*) FROM items i JOIN findings f ON f.id = i.finding_id
                                   WHERE i.source = 'llm' AND i.issue_id IS NULL AND i.verdict <> 'not_friction'
                                     AND f.day BETWEEN ? AND ? {jf}""", (s, e, *jp)).fetchone()[0]
+        registry = [dict(r) for r in c.execute("SELECT id, bucket, status, removed_at FROM issues WHERE merged_into IS NULL")]
     base = _baseline(start, end, journey)
     judged_chats = sum(r["sessions_scanned"] or 0 for r in runs if r["mode"] == "llm")   # every chat on judged days
     read_by_judge = sum(r["sessions_judged"] or 0 for r in runs if r["mode"] == "llm")   # had a signal, so the judge read it
@@ -413,10 +417,10 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
         p = prev.get(iid)
         if not x and not p:
             continue
-        if group and m["bucket"] not in GROUP_BUCKETS[group]:
+        if m.get("removed_at") or (group and m["bucket"] not in GROUP_BUCKETS[group]):
             continue
         x = x or {"items": 0, "chats": 0, "users": 0, "sev": 0, "high": 0, "booked_chats": 0, "first_day": None, "last_day": None}
-        regression = m["status"] == "fixed" and m["status_at"] and x["last_day"] and x["last_day"] >= m["status_at"][:10]
+        regression = m["status"] == "fixed" and m["status_at"] and x["last_day"] and x["last_day"] > m["status_at"][:10]
         score = round(x["users"] * (x["sev"] or 0), 1)
         issues.append({
             "id": iid, "title": m["title"], "theme": m.get("theme") or "Other", "description": m["description"],
@@ -471,7 +475,12 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
         t[f"{r['source']}_chats"] = t.get(f"{r['source']}_chats", 0) + r["chats"]
     for k, t in tmap.items():
         t["prev_chats"] = prev_types.get(k, 0)
+    in_group = [r for r in registry if not group or r["bucket"] in GROUP_BUCKETS[group]]
+    counts = {"on_board": sum(not r["removed_at"] and r["status"] in BOARD for r in in_group),
+              "removed": sum(bool(r["removed_at"]) for r in in_group),
+              "closed": sum(not r["removed_at"] and r["status"] in ("wont_fix", "not_issue") for r in in_group)}
     return {
+        "counts": counts,
         "period": period or "range", "start": s, "end": e, "prev_start": ps, "prev_end": pe,
         "baseline": base, "judged_chats": judged_chats, "read_by_judge": read_by_judge,
         "coverage": {"days": len(runs), "judged_days": sum(r["mode"] == "llm" for r in runs),

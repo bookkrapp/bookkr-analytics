@@ -165,7 +165,7 @@ def test_planned_hidden_by_default_regression_shown(fake):
     assert all(i["status"] == "open" or i["regression"] for i in rep["issues"])
     assert {i["id"] for i in rep["closed_but_seen"]} == {2, 4, 5}
     labels = {i["id"]: i["status_label"] for i in rep["closed_but_seen"]}
-    assert labels == {2: "Planned", 4: "Fixed", 5: "Won't fix"}
+    assert labels == {2: "In progress", 4: "Fixed", 5: "Won't fix"}
 
 
 def _client(monkeypatch, fake):
@@ -191,7 +191,7 @@ def test_endpoint_range_coverage_last_run_brief(monkeypatch, fake):
     assert b["brief"] == {"period": "last7", "start": "2026-12-01"}
     assert [i["id"] for i in b["issues"]] == [1]
     closed = c.get("/api/friction/report?range=7d&closed=1").json()
-    assert [i["id"] for i in closed["issues"]] == [2] and closed["issues"][0]["status_label"] == "Planned"
+    assert [i["id"] for i in closed["issues"]] == [2] and closed["issues"][0]["status_label"] == "In progress"
     # a custom range is not a period the run writes
     assert c.get("/api/friction/report?from=2026-12-01&to=2026-12-03").json()["brief"] is None
 
