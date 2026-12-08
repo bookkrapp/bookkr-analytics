@@ -170,7 +170,7 @@ def removed(group: str | None, today: date) -> dict:
 
 # --- the brief for an AI coding agent --------------------------------------------------------------------------
 
-HEADER = ("{these} from real Bookkr user chats (personal data masked). An automated reviewer found them; "
+HEADER = ("{these} from real Bookkr user chats (personal data masked). An automated reviewer found {them}; "
           "it saw the chats and the system's logs, but not the code, so its reading may be wrong. For each issue, find "
           "the root cause in the code and report what is wrong, with file and line references, and whether the "
           "reviewer's reading holds. Don't propose fixes.")
@@ -228,7 +228,7 @@ def agent_brief(ids: list[int], today: date) -> tuple[str, int]:
             f"SELECT id, transcript FROM findings WHERE id IN ({_marks(need)})", need)} if need else {}
     arch = INV.architecture_sections()
     these = "This issue comes" if len(found) == 1 else f"These {len(found)} issues come"
-    md = [f"# Bookkr issues to investigate ({len(found)})", "", HEADER.format(these=these), "",
+    md = [f"# Bookkr issues to investigate ({len(found)})", "", HEADER.format(these=these, them="it" if len(found) == 1 else "them"), "",
           f"Statistics cover the last {WINDOW_DAYS} days, ending {window(today)[1]}.", ""]
     for m in found:
         x = stats.get(m["id"]) or {}
@@ -236,7 +236,7 @@ def agent_brief(ids: list[int], today: date) -> tuple[str, int]:
         md += [f"## {_m(m['title'])}", "",
                f"{'Technical' if group_of(m['bucket']) == 'technical' else 'AI'} · {priority or 'unranked'} · "
                f"{int(x.get('chats') or 0)} chats · {int(x.get('users') or 0)} users · "
-               f"first seen {(seen.get(m['id']) or {}).get('first_day') or '-'} · last seen {x.get('last_day') or '-'}", ""]
+               f"first seen {(seen.get(m['id']) or {}).get('first_day') or '-'} · last seen {(seen.get(m['id']) or {}).get('last_day') or '-'}", ""]
         if m.get("description"):
             md += ["**What goes wrong:** " + _m(m["description"]), ""]
         owner = m.get("owner") or "unknown"

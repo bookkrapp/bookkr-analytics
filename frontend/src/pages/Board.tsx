@@ -71,7 +71,8 @@ export default function Board() {
     if (await p) { setSelected((s) => (only ? new Set([...s].filter((i) => !only.includes(i))) : new Set())); setConfirmClear(false); setReload((n) => n + 1); }
   };
   // a regression card sits in To do but is stored as fixed: compare against the stored status
-  const moveOne = (c: any, st: string) => (c.status === st ? Promise.resolve(false) : act.setStatus([c.id], st));
+  // a "Back after fix" card (stored status fixed) can be marked Fixed again: that resets when it was fixed
+  const moveOne = (c: any, st: string) => (c.status === st && !(c.regression && st === "fixed") ? Promise.resolve(false) : act.setStatus([c.id], st));
   const clearFixed = async (all: number[]) => {
     for (let i = 0; i < all.length; i += 500) { if (!(await act.remove(all.slice(i, i + 500)))) { setReload((n) => n + 1); return; } }
     setSelected(new Set()); setConfirmClear(false); setReload((n) => n + 1);

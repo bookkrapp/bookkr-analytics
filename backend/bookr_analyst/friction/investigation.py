@@ -98,14 +98,7 @@ def _evidence(transcript, turns: list[int], max_lines: int = 6, with_reply: bool
     if prev_user:
         want = [prev_user] + want
     if with_reply:
-        have = set(want)
-        for n in list(want):
-            if by_t.get(n, {}).get("role") == "USER":
-                reply = next((m for m in range(n + 1, max(by_t, default=n) + 1) if by_t.get(m, {}).get("role") == "ASSISTANT"
-                              and not any(by_t.get(k, {}).get("role") == "USER" for k in range(n + 1, m))), None)
-                if reply and reply not in have:
-                    have.add(reply)
-        want = sorted(have)
+        return _excerpt_with_replies(by_t, want, set(turns), max_lines)
     lines = []
     for n in want:
         t = by_t.get(n)
@@ -121,6 +114,40 @@ def _evidence(transcript, turns: list[int], max_lines: int = 6, with_reply: bool
             break
     return lines[:max_lines]
 
+
+
+def _turn_line(n: int, t: dict) -> str:
+    body = (t.get("text") or "").strip().replace("\n", " ")
+    if t.get("card"):
+        body = (body + " " + t["card"]).strip()
+    return f"[t{n}] {t.get('role')}: {body[:300]}"
+
+
+def _excerpt_with_replies(by_t: dict, want: list[int], flagged: set[int], max_lines: int) -> list[str]:
+    """The agent brief's excerpt: each flagged USER turn also gets the assistant reply after it. Every turn keeps its
+    own line (flagged turns first if there are too many); system lines fill what is left, flagged turns' first."""
+    have = set(want)
+    for n in sorted(flagged):
+        if by_t.get(n, {}).get("role") == "USER":
+            nxt = next((m for m in sorted(by_t) if m > n and by_t[m].get("role") in ("USER", "ASSISTANT")), None)
+            if nxt is not None and by_t[nxt].get("role") == "ASSISTANT":
+                have.add(nxt)
+    shown = [n for n in sorted(have) if by_t.get(n)]
+    if len(shown) > max_lines:
+        keep = set(sorted(shown, key=lambda n: (n not in flagged, n))[:max_lines])
+        shown = [n for n in shown if n in keep]
+    budget = max_lines - len(shown)
+    events: dict[int, list[str]] = {n: [] for n in shown}
+    for n in sorted(shown, key=lambda n: (n not in flagged, n)):
+        for e in (by_t[n].get("events") or [])[:4]:
+            if budget <= 0:
+                break
+            events[n].append(f"      · {str(e.get('text') or '')[:240]}")
+            budget -= 1
+    lines: list[str] = []
+    for n in shown:
+        lines += [_turn_line(n, by_t[n]), *events[n]]
+    return lines
 
 # Building -------------------------------------------------------------------------------------------------------
 

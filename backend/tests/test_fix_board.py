@@ -490,3 +490,18 @@ def test_evidence_reply_only_when_asked():
     assert not any("the reply" in ln for ln in INV._evidence(LONG, [3]))
     got = INV._evidence(LONG, [3], 12, with_reply=True)
     assert any("the reply" in ln for ln in got) and len(got) <= 12
+
+
+def test_excerpt_keeps_every_flagged_turn():
+    from bookr_analyst.friction import investigation as INV
+    ev = [{"text": f"event {k}"} for k in range(4)]
+    tr = [{"t": n, "role": "USER" if n % 2 else "ASSISTANT", "text": f"turn {n}", "events": ev if n % 2 == 0 else []}
+          for n in range(1, 12)]
+    got = INV._evidence(tr, [5, 9], 12, with_reply=True)
+    assert len(got) <= 12
+    assert any(ln.startswith("[t5] ") for ln in got) and any(ln.startswith("[t9] ") for ln in got)
+    assert any(ln.startswith("[t10] ") for ln in got)                  # the reply to the flagged user turn t9
+    assert [ln for ln in got if ln.startswith("[t")] == sorted((ln for ln in got if ln.startswith("[t")),
+                                                               key=lambda ln: int(ln[2:ln.index("]")]))
+    many = INV._evidence(tr, list(range(1, 12)), 6, with_reply=True)   # more turns than lines: flagged ones win
+    assert len(many) == 6 and all(ln.startswith("[t") for ln in many)
