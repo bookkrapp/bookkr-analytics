@@ -131,7 +131,7 @@ function ToChat() {
 /** Paths of the old pages, which read the synced copy (Refresh data belongs to them only). */
 const isOldPath = (p: string) => NAV.some((s) => s.path !== "/friction" && (p === s.path || p.startsWith(s.path + "/")));
 /** Not shown in the menu: unused (spec §14). Their addresses still open. */
-const MENU_HIDDEN = new Set(["/ask", "/tracker", "/friction"]);
+const MENU_HIDDEN = new Set(["/ask", "/tracker", "/friction", "/quality"]);
 const SUB_HIDDEN = new Set(["/ops/outcomes", "/overview/bookings", "/overview/demand", "/ops/payments", "/ops/support", "/ops/attention"]);
 /** Pages with their own period picker, or no period at all: the range bar at the top would do nothing there. */
 const noRangeBar = (p: string) => p.startsWith("/friction") || /^\/(conversations|chats)\/[^/]+/.test(p);

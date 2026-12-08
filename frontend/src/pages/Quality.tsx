@@ -9,7 +9,7 @@ import { PageHeader, useSub } from "../nav";
 
 const dayFmt = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
 
-function Services() {
+export function Services() {
   const [d, setD] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
