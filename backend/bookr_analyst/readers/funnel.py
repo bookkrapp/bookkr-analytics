@@ -46,8 +46,11 @@ STAGE_SQL = """CASE WHEN b.booked THEN 7
 # panel cards of BIG bytes or more (as stored, compressed) are counted as results without being read. Checked against
 # the exact types on production (Dec 2026, chats of one day and of the day before): every big panel held results;
 # results shown came out 209 instead of 207 and 51 instead of 50 (a few big messages have no card); plan cards were
-# exact (they, intent and dates cards are all under 8 KB). pg_column_size reads only the stored size, never the value;
-# it is NULL for NULL, so the size test comes first and NULL JSON stays "no card".
+# exact (they, intent and dates cards are all under 8 KB). A big panel is not counted as a trip-plan panel: in the 30
+# days to 8 Dec 2026, 77 of 2,817 big panels held one, and every one of those chats was a trip plan with plan ideas
+# shown anyway (from its message cards, flow or intent), so no count changed; reading big panels would take far
+# over 2 s at 92 days. pg_column_size reads only the stored size, never the value; it is NULL for NULL, so the size
+# test comes first and NULL JSON stays "no card".
 BIG = 8000
 LARGE = "large"  # the card type given to metadata of BIG bytes or more
 # A chat's panel cards, read for their types unless they are BIG. (Not a LATERAL join: the planner may memoize it on
@@ -134,20 +137,27 @@ def _facts() -> str:
      facts AS (SELECT b.*, {JOURNEY_SQL.strip()} AS journey, {STAGE_SQL} AS stage FROM b)"""
 
 
+TOO_SLOW_TWICE = "Took too long to read, twice (over 8 s each time)."
+
+
 def _once_more_if_slow(con, read: Callable[[], T]) -> T:
     """`read()` (one statement over the per-chat facts), run once more if it is cancelled at the statement timeout.
     Warm, 92 days take about a second; after a quiet spell Bookkr's database may first have to fetch the message and
-    panel JSON from storage, and the cancelled run leaves what it fetched cached, so the second run is quick."""
+    panel JSON from storage, and the cancelled run leaves what it fetched cached, so the second run is quick.
+
+    The retry can hold this request's connection for about 16 s (two 8 s timeouts) out of a pool of a few. That is
+    accepted only for the current window's grid (read once per range, then cached, and it warms the cache for the
+    other sections) and the stage list (one statement a click). Nothing else retries: not the previous window, not
+    effort, planning or checkout."""
     con.execute("SAVEPOINT funnel_facts")
     try:
         return read()
     except psycopg.errors.QueryCanceled:
         con.execute("ROLLBACK TO SAVEPOINT funnel_facts")
+    try:
         return read()
-
-
-def _facts_rows(con, sql: str, params: dict) -> list[dict]:
-    return _once_more_if_slow(con, lambda: db.rows(con, sql, params))
+    except psycopg.errors.QueryCanceled as e:
+        raise live.SectionError(TOO_SLOW_TWICE) from e
 
 
 def _params(start, end, excluded, **more) -> dict:
@@ -179,9 +189,9 @@ def read_headline(con, start, end, excluded) -> dict:
 
 def read_grid(con, start, end, excluded) -> list[dict]:
     """Chats by journey and furthest stage: `[{journey, stage, chats}]`. Stages and the journeys table come from it."""
-    rows = _facts_rows(con, f"""WITH {_facts()}
-     SELECT journey, stage, count(*)::int AS chats FROM facts GROUP BY 1, 2 ORDER BY 1, 2""",
-                   _params(start, end, excluded))
+    sql = f"""WITH {_facts()}
+     SELECT journey, stage, count(*)::int AS chats FROM facts GROUP BY 1, 2 ORDER BY 1, 2"""
+    rows = _once_more_if_slow(con, lambda: db.rows(con, sql, _params(start, end, excluded)))
     return [{"journey": r["journey"], "stage": r["stage"], "chats": r["chats"]} for r in rows]
 
 
@@ -243,7 +253,7 @@ def read_effort(con, start, end, excluded, journey: str | None = None) -> dict:
     params = _params(start, end, excluded)
     if journey:
         params["journey"] = journey
-    r = _facts_rows(con, f"""WITH {_facts()},
+    r = db.rows(con, f"""WITH {_facts()},
      before AS (SELECT x."chatSessionId" AS id, count(*)::int AS n
                   FROM "Message" x JOIN facts f ON f.id = x."chatSessionId"
                  WHERE x."deletedAt" IS NULL AND x.role::text = 'USER' AND x."createdAt" < f.first_search_at
@@ -285,7 +295,7 @@ def read_planning(con, start, end, excluded) -> dict:
     people: {both, planned_only, direct_only}}`. A side is `{chats, people, plan_shown, dates_picked, searched,
     flight_searched, hotel_searched, results_shown, booking_attempted, booked, booked_pct, avg_user_msgs}`; a step
     `{key, label, chats, pct_of_prev}`. Planned = the journey is trip planning; unclear chats are on neither side."""
-    rows = _facts_rows(con, f"""WITH {_facts()},
+    rows = db.rows(con, f"""WITH {_facts()},
      people AS (SELECT user_id, bool_or(journey = 'trip_plan') AS planned,
                        bool_or(journey NOT IN ('trip_plan', 'unclear')) AS direct
                   FROM facts GROUP BY 1)

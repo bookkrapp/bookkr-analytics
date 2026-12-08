@@ -26,6 +26,13 @@ def test_timeout_says_too_long():
     live.section(con, "funnel", slow, errors)
     assert errors["funnel"] == "Took too long to read (over 8 s)."
 
+def test_section_error_is_shown_as_it_is():
+    con, errors = FakeCon(), {}
+    def twice(): raise live.SectionError("Took too long to read, twice.")
+    assert live.section(con, "grid", twice, errors) is None
+    assert con.sql[-1] == "ROLLBACK TO SAVEPOINT live_section"
+    assert errors == {"grid": "Took too long to read, twice."}
+
 def test_other_error_says_couldnt_read():
     con, errors = FakeCon(), {}
     def bad(): raise ValueError("x")

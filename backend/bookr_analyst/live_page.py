@@ -93,14 +93,17 @@ def compared(r: Range, ids: list[str], readers: dict[str, WindowReader],
 
 def respond(label: str, key: str, compute: Callable[[], T], ttl_s: float = live.NUMBERS_TTL_S) -> T:
     """`compute()` cached for `ttl_s` (20 s) under `key`, its time logged under `label` (no ids in the log); 503 when
-    Bookkr's database can't be used."""
-    def timed():
-        t0 = time.monotonic()
-        out = compute()
-        print(f"{label} {round((time.monotonic() - t0) * 1000)} ms", flush=True)
-        return out
-
+    Bookkr's database can't be used. An answer with errors in it is kept for 20 s at most, so a section that failed
+    once isn't stuck for a longer `ttl_s`."""
+    hit = live._cache_get(key)
+    if hit is not None:
+        return hit
+    t0 = time.monotonic()
     try:
-        return live.cached(key, ttl_s, timed)
+        out = compute()
     except live.LiveUnavailable as e:
         raise HTTPException(503, str(e)) from None
+    print(f"{label} {round((time.monotonic() - t0) * 1000)} ms", flush=True)
+    failed = isinstance(out, dict) and out.get("errors")
+    live._cache_put(key, min(ttl_s, live.NUMBERS_TTL_S) if failed else ttl_s, out)
+    return out

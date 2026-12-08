@@ -80,7 +80,7 @@ function ListDrawer({ spec, onClose }: { spec: ListSpec; onClose: () => void }) 
         {err ? <ErrorBox error={err} /> : !page ? <Loading /> : listError ? <Broken error={listError} /> : (
           <>
             <div className="muted small" style={{ marginBottom: 6 }}>{fmtNum(page.total)} in all · click a row to open its chat</div>
-            <Table rows={page.rows} cols={spec.cols} empty="Nothing here."
+            <Table cards rows={page.rows} cols={spec.cols} empty="Nothing here."
                    onRow={(r) => { const to = spec.link(r); if (to) nav(to); }} />
             {page.total > page.limit && (
               <div className="pager">
@@ -185,7 +185,7 @@ function Planning() {
         <Card title="Trip planning, step by step" info="plan_funnel"><Steps steps={planned_steps} /></Card>
         <Card title="Direct search, step by step"><Steps steps={direct_steps} /></Card>
       </div>
-      <Table rows={SIDE_ROWS.map(([k, label]) => ({ id: k, label, planned: planned[k], direct: direct[k] }))} cols={[
+      <Table cards rows={SIDE_ROWS.map(([k, label]) => ({ id: k, label, planned: planned[k], direct: direct[k] }))} cols={[
         { key: "label", label: "" },
         { key: "planned", label: "Trip planning", num: true, render: (r) => fmtNum(r.planned) },
         { key: "direct", label: "Searched directly", num: true, render: (r) => fmtNum(r.direct) },
@@ -235,44 +235,46 @@ function Checkout({ open }: { open: (s: ListSpec) => void }) {
   );
 }
 
+const HEADLINE: [string, (h: any) => Cmp, (v: any) => ReactNode, string][] = [
+  ["Chats", (h) => h.chats, fmtNum, "fl_chats"],
+  ["Flight searches", (h) => h.flight_searches, fmtNum, "flight_searches"],
+  ["Hotel searches", (h) => h.hotel_searches, fmtNum, "hotel_searches"],
+  ["Flight bookings per 100 searches", (h) => h.bookings_per_100?.flights, perHundred, "fl_per_100"],
+  ["Hotel bookings per 100 searches", (h) => h.bookings_per_100?.hotels, perHundred, "fl_per_100"],
+];
+
 export default function FunnelLive() {
   const { rangeParams } = useFilters();
   const [journey, setJourney] = useJourney();
   const [drill, setDrill] = useState<ListSpec | null>(null);
   const { data, error, loading } = useApi("/api/funnel", { journey: journey || undefined });
-  const head = <PageHeader path="/conversion" />;
-  // useApi keeps the last answer while another range or journey loads: never show it under the new choice
-  if (!data || !isFor(data.range, rangeParams()) || (data.journey ?? "") !== journey)
-    return <>{head}{loading || !error ? <Loading /> : <ErrorBox error={error} />}</>;
-
-  const errors: Record<string, string> = data.errors ?? {};
-  const h = data.headline;
-  const stages: any[] | null = data.stages;
+  // useApi keeps the last answer while another range or journey loads: never show it under the new choice. Only the
+  // headline and the stages wait here; the sections below stay open and wait on their own.
+  const fresh = data && isFor(data.range, rangeParams()) ? data : null;
+  const current = fresh && (fresh.journey ?? "") === journey ? fresh : null;
+  const wait = loading || !error ? <Loading /> : <ErrorBox error={error} />;
+  const errors: Record<string, string> = fresh?.errors ?? {};
+  const h = fresh?.headline;
+  const stages: any[] | null = current?.stages ?? null;
   const stageList = (s: any): ListSpec => ({
     title: `${s.stage === 7 ? "Chats that booked" : `Chats that stopped at: ${s.label}`} · ${journeyName(journey)}`,
     path: "/api/funnel/stage", params: { stage: s.stage, journey: journey || undefined }, cols: CHAT_COLS,
     link: (r) => `/chats/${r.id}`,
   });
-  const tiles: [string, Cmp, (v: any) => ReactNode, string?][] = h ? [
-    ["Chats", h.chats, fmtNum, "fl_chats"],
-    ["Flight searches", h.flight_searches, fmtNum, "flight_searches"],
-    ["Hotel searches", h.hotel_searches, fmtNum, "hotel_searches"],
-    ["Flight bookings per 100 searches", h.bookings_per_100?.flights, perHundred, "fl_per_100"],
-    ["Hotel bookings per 100 searches", h.bookings_per_100?.hotels, perHundred, "fl_per_100"],
-  ] : [];
 
   return (
     <>
-      {head}
+      <PageHeader path="/conversion" />
       <div style={{ display: "grid", gap: 14 }}>
-        <div className="muted small">How far do chats get, from the first message to a booking, and where do they stop? · {data.range?.label}</div>
+        <div className="muted small">How far do chats get, from the first message to a booking, and where do they stop?{fresh && ` · ${fresh.range?.label}`}</div>
 
-        <div className="kpis">
-          {h ? tiles.map(([label, n, fmt, info]) => <KpiC key={label} label={label} n={n} fmt={fmt} info={info} />)
-            : ["Chats", "Flight searches", "Hotel searches", "Bookings per 100 searches"].map((label) => (
-              <div key={label} title={errors.headline}><KpiC label={label} n={null} sub="Couldn't read this" /></div>
-            ))}
-        </div>
+        {!fresh ? wait : (
+          <div className="kpis">
+            {HEADLINE.map(([label, pick, fmt, info]) => h
+              ? <KpiC key={label} label={label} n={pick(h)} fmt={fmt} info={info} />
+              : <div key={label} title={errors.headline}><KpiC label={label} n={null} sub="Couldn't read this" /></div>)}
+          </div>
+        )}
 
         <div>
           <JourneyPick journey={journey} set={setJourney} />
@@ -281,7 +283,7 @@ export default function FunnelLive() {
 
         <Card title={`Conversion stages · ${journeyName(journey)}`} info="fl_stages"
               right={<span className="muted small">% of the stage before · click a stage</span>}>
-          {stages ? stages.map((s) => (
+          {!current ? wait : stages ? stages.map((s) => (
             <Bar key={s.stage} label={s.label} info={STAGE_INFO[s.stage]} n={s.chats} top={stages[0].chats} pct={s.pct_of_prev}
                  note={s.stage === 7 ? `${fmtPct(s.pct_of_start)} of chats` : `${fmtNum(s.stopped)} stopped here`}
                  onOpen={() => setDrill(stageList(s))} />
@@ -289,8 +291,8 @@ export default function FunnelLive() {
         </Card>
 
         <Fold title="Journeys compared" info="fl_journeys">
-          {data.journeys ? (
-            <Table rows={data.journeys} onRow={(r) => setJourney(r.journey)} cols={[
+          {!fresh ? wait : fresh.journeys ? (
+            <Table cards rows={fresh.journeys} onRow={(r) => setJourney(r.journey)} cols={[
               { key: "journey", label: "Journey", render: (r) => JOURNEY_LABEL[r.journey] ?? r.journey },
               { key: "chats", label: "Chats", num: true, render: (r) => fmtNum(r.chats) },
               { key: "booked", label: "Booked", num: true, render: (r) => fmtNum(r.booked) },
@@ -299,10 +301,10 @@ export default function FunnelLive() {
           ) : <Broken error={errors.journeys} />}
         </Fold>
         <Fold title="Speed & effort"><Effort journey={journey} /></Fold>
-        <Fold title="Trip planning vs direct search" info="planning_vs_direct"><Planning /></Fold>
+        <Fold title="Trip planning vs direct search" info="fl_planning"><Planning /></Fold>
         <Fold title="Checkout steps"><Checkout open={setDrill} /></Fold>
 
-        <div className="muted small">{fmtNum(data.excluded_accounts)} team and test accounts left out</div>
+        {fresh && <div className="muted small">{fmtNum(fresh.excluded_accounts)} team and test accounts left out</div>}
       </div>
       {drill && <ListDrawer key={`${drill.path}?${JSON.stringify(drill.params)}`} spec={drill} onClose={() => setDrill(null)} />}
     </>

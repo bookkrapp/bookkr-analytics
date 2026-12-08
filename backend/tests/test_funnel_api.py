@@ -60,14 +60,14 @@ def env(monkeypatch):
     def tx():
         yield Con()
 
-    real_cached = live.cached
+    real_put = live._cache_put
 
-    def cached(key, ttl_s, compute):
+    def cache_put(key, ttl_s, value):
         s.ttls.append((key, ttl_s))
-        return real_cached(key, ttl_s, compute)
+        real_put(key, ttl_s, value)
 
     monkeypatch.setattr(live, "transaction", tx)
-    monkeypatch.setattr(live, "cached", cached)
+    monkeypatch.setattr(live, "_cache_put", cache_put)
     monkeypatch.setattr(live, "excluded", lambda con, errors: {"ids": ["u1"], "accounts": 1})
     monkeypatch.setattr(live_page, "utcnow", lambda: NOW)
     monkeypatch.setattr(funnel_api, "read_headline", s.make("headline", lambda a: {
@@ -187,6 +187,16 @@ def test_part_failure_blanks_only_itself(env):
     assert body["data"] is None and body["errors"]["checkout"].startswith("Not readable yet")
 
 
+def test_failed_part_is_kept_20_seconds_not_5_minutes(env):
+    env.fail_prev.add("effort")  # an error from the previous window alone is still an error
+    env.client.get("/api/funnel/part?name=effort&range=7d")
+    env.fail.add("planning")
+    env.client.get("/api/funnel/part?name=planning&range=7d")
+    env.client.get("/api/funnel/part?name=checkout&range=7d")
+    assert env.ttls == [("funnel:part:7d:effort:", live.NUMBERS_TTL_S), ("funnel:part:7d:planning:", live.NUMBERS_TTL_S),
+                        ("funnel:part:7d:checkout:", funnel_api.PART_TTL_S)]
+
+
 @pytest.mark.parametrize("query", ["name=journeys", "", "name=effort&journey=boat"])
 def test_part_rejects_unknown(env, query):
     assert env.client.get(f"/api/funnel/part?{query}").status_code == 422
@@ -218,9 +228,10 @@ def test_checkout_attempts(env):
     assert env.calls["attempts"] == [(R7.start, R7.end, ["u1"], "hotel", "rooms", 50)]
     env.client.get("/api/funnel/checkout")
     assert env.calls["attempts"][-1][3:] == ("flight", None, 0)
+    assert env.client.get("/api/funnel/checkout?step=Seat_Map-2").status_code == 200  # the app's step names may grow
 
 
-@pytest.mark.parametrize("query", ["product=train", "step=Fare%20chosen", "step=" + "a" * 41, "offset=-1"])
+@pytest.mark.parametrize("query", ["product=train", "step=Fare%20chosen", "step=" + "a" * 61, "step=fare.x", "offset=-1"])
 def test_checkout_attempts_rejects_unknown(env, query):
     assert env.client.get(f"/api/funnel/checkout?{query}").status_code == 422
 
@@ -288,7 +299,7 @@ def test_effort_shape_and_journey():
     con = FakeCon(_answer(names, (200, 3.4, 3.0, 0.6666, 20, 10, 1)))
     out = funnel.read_effort(con, START, END, EX, "hotel")
     assert out["median_minutes_to_search"] == 0.7 and out["no_search_pct"] == 10.0 and out["with_failures_pct"] == 0.5
-    sql, params = [s for s in con.sent if not s[0].startswith("SAVEPOINT")][0]
+    sql, params = con.sent[0]
     assert "f.journey = $journey" in sql and params["journey"] == "hotel"
     with pytest.raises(ValueError):
         funnel.read_effort(FakeCon(), START, END, EX, "boat")
@@ -340,27 +351,45 @@ def test_big_json_is_never_read():
     assert "'large')) AS result_card" in funnel._facts()
 
 
-def test_facts_statement_is_retried_once_when_too_slow():
-    class SlowOnce(FakeCon):
-        def __init__(self, fails):
-            super().__init__()
-            self.fails = fails
+class SlowCon(FakeCon):
+    """Its first `fails` statements over the facts are cancelled at the statement timeout."""
+    def __init__(self, fails):
+        super().__init__()
+        self.fails = fails
 
-        def execute(self, sql, params=None):
-            if sql.startswith("WITH") and self.fails:
-                self.fails -= 1
-                self.sent.append((sql, params))
-                raise psycopg.errors.QueryCanceled("statement timeout")
-            return super().execute(sql, params)
+    def execute(self, sql, params=None):
+        if sql.startswith("WITH") and self.fails:
+            self.fails -= 1
+            self.sent.append((sql, params))
+            raise psycopg.errors.QueryCanceled("statement timeout")
+        return super().execute(sql, params)
 
-    con = SlowOnce(1)
-    assert funnel.read_grid(con, START, END, EX) == []
-    assert [s[0].split()[0] for s in con.sent] == ["SAVEPOINT", "WITH", "ROLLBACK", "WITH"]
+
+def _kinds(con):
+    return [s[0].split()[0] for s in con.sent]
+
+
+@pytest.mark.parametrize("read", [lambda c: funnel.read_grid(c, START, END, EX),
+                                  lambda c: funnel.read_stage_list(c, START, END, EX, 4, None, 0)])
+def test_current_window_facts_are_read_once_more_when_too_slow(read):
+    con = SlowCon(1)
+    assert read(con) in ([], {"rows": [], "total": 0})
+    assert _kinds(con) == ["SAVEPOINT", "WITH", "ROLLBACK", "WITH"]
+    con = SlowCon(2)
+    with pytest.raises(live.SectionError, match="Took too long to read, twice"):
+        read(con)
+    assert _kinds(con) == ["SAVEPOINT", "WITH", "ROLLBACK", "WITH"]
+
+
+@pytest.mark.parametrize("read", [lambda c: funnel.read_effort(c, START, END, EX),
+                                  lambda c: funnel.read_planning(c, START, END, EX),
+                                  lambda c: funnel.read_checkout(c, START, END, EX)])
+def test_other_reads_are_not_retried(read):
+    # a retry holds the connection for up to 16 s: only the page's own grid and the stage list may do that
+    con = SlowCon(1)
     with pytest.raises(psycopg.errors.QueryCanceled):
-        funnel.read_grid(SlowOnce(2), START, END, EX)
-    con = SlowOnce(1)
-    assert funnel.read_stage_list(con, START, END, EX, 4, None, 0) == {"rows": [], "total": 0}
-    assert [s[0].split()[0] for s in con.sent] == ["SAVEPOINT", "WITH", "ROLLBACK", "WITH"]
+        read(con)
+    assert _kinds(con) == ["WITH"]
 
 
 # ---- what may leave the database ----

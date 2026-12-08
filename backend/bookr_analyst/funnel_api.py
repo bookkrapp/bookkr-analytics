@@ -3,7 +3,7 @@
     GET /api/funnel                 headline (compared with the previous window), stages and journeys; `journey`
                                     narrows the stages
     GET /api/funnel/part?name=      a section loaded when opened: effort (compared; `journey` applies), planning,
-                                    checkout. Cached 5 minutes.
+                                    checkout. Cached 5 minutes; an answer with an error, 20 s.
     GET /api/funnel/stage           one page of the chats whose furthest stage is `stage` (rows as /api/chats)
     GET /api/funnel/checkout        one page of the checkout attempts whose last step was `step`
 
@@ -101,7 +101,7 @@ def funnel_stage(stage: int = Query(..., ge=min(STAGE_LABELS), le=max(STAGE_LABE
 
 
 @router.get("/funnel/checkout")
-def funnel_checkout(product: Product = "flight", step: str | None = Query(None, pattern=r"^[a-z_]{1,40}$"),
+def funnel_checkout(product: Product = "flight", step: str | None = Query(None, pattern=r"^[A-Za-z0-9_-]{1,60}$"),
                     range: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None,
                     offset: int = Query(0, ge=0)):
     now = live_page.utcnow()

@@ -22,6 +22,7 @@ export const G: Record<string, string> = {
   fl_booked: "A confirmed flight (BOOKED or TICKETED) or hotel (CONFIRMED) was made from the chat. Booking attempted = any flight or hotel booking was started.",
   fl_no_search: "The user typed something, but no flight or hotel search ran: the chat stopped at intent captured or earlier.",
   fl_journeys: "What each chat was for, with how many of those chats booked. Click a journey to filter the stages and speed & effort to it.",
+  fl_planning: "Planned = the chat's journey is Trip planning (Bookkr was asked to plan a trip). Searched directly = one-way, round-trip, flight + hotel or hotel-only journeys; chats whose goal isn't clear yet are on neither side. Plan counts can be slightly low: a trip-plan panel stored at 8 KB or more isn't opened (in a 30-day check, every such chat was counted as planning anyway).",
   fl_checkout: "From the app's checkout events: each bar counts attempts (booking_attempt_id) that saw that step, in the order steps usually come. Click a step for the attempts whose last step was that one. Not compared with the previous period.",
   funnel: "Each chat is counted at the furthest stage it reached. The % is the share of the previous stage that made it this far, so a big drop shows where users get stuck.",
   stage_engaged: "The user sent at least one message.",

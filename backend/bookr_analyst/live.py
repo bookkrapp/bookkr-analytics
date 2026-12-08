@@ -33,6 +33,10 @@ class LiveUnavailable(RuntimeError):
     """The live database can't be used right now (not configured, every connection busy, or the connection lost)."""
 
 
+class SectionError(Exception):
+    """A reader's own reason for failing; section() shows its message as it is."""
+
+
 BUSY = "Bookkr's database is busy, try again in a moment"
 UNREACHABLE = "Couldn't reach Bookkr's database"
 
@@ -126,7 +130,9 @@ def section(con, name: str, read: Callable[[], T], errors: dict[str, str]) -> T 
             raise
         con.execute("ROLLBACK TO SAVEPOINT live_section")
         sqlstate = getattr(e, "sqlstate", None)
-        if sqlstate in _NOT_READABLE:
+        if isinstance(e, SectionError):
+            errors[name] = str(e)
+        elif sqlstate in _NOT_READABLE:
             errors[name] = "Not readable yet: Bookkr's database is missing a table, column or permission this needs."
         elif isinstance(e, psycopg.errors.QueryCanceled):
             errors[name] = "Took too long to read (over 8 s)."
