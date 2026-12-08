@@ -101,6 +101,17 @@ one day of chats ──► rule signals (score) ──► LLM judge (Claude, opt
 - **Export:** Dataset & export → **Generate file** writes `data/exports/bookkr_friction_rag_<time>.jsonl` (also stored in the database, so it can be downloaded from any machine) (one example per line: context, user_message, what_went_wrong, expected_interpretation, guidance, source) and a `.md` with the rules plus readable examples.
 - **Tuning:** weights, thresholds, regexes and the model are in `config/friction.json`, picked up on the next run.
 
+## Friction Finder on your laptop
+
+A launchd job on your Mac catches up every day the LLM judge has not analysed yet (oldest first, at most `max_days` per run), using your Claude CLI login (never an API key). It then groups issues, writes briefs and refreshes the RAG pack. Results are written to the shared analyst database, so they appear on UAT when the run ends. A day counts as analysed when `friction.runs` has an `llm` run with status `done` for it.
+
+1. Edit `config/friction_schedule.json`: `days` (mon..sun), `time` (24-hour HH:MM, local), `max_days` (default 7), `lookback_days` (default 30).
+2. From `backend/`, run `.venv/bin/python scripts/install_friction_job.py` (add `--print` to preview). Re-run it after every edit to the schedule.
+3. Check `data/logs/friction-job.log`. `python scripts/run_friction.py --dry-run` lists the missing days without syncing or judging.
+4. Remove the job with `python scripts/install_friction_job.py --uninstall`.
+
+The laptop must be awake: if it is asleep at the set time, launchd runs the job when it wakes.
+
 ## Ask
 
 The **Ask** page answers plain-English questions about the data (`backend/bookr_analyst/ask.py`):
