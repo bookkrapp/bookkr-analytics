@@ -64,11 +64,13 @@ def _ist_midnight_utc(d: date) -> datetime:
 
 
 def _window(con, days: int) -> dict:
+    """The selected range on the real calendar (spec §14): "Today" is today even when the copy is older, so days after
+    the last sync read as empty; the page says how far the copy goes (`synced_at`)."""
     synced_at = con.execute("SELECT synced_at FROM sync_meta").fetchone()[0]
-    end = synced_at + timedelta(seconds=1)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    end = now + timedelta(seconds=1)
     r = _range_ctx.get()
-    now_ist = synced_at + timedelta(minutes=OFF)
-    today = now_ist.date()
+    today = (now + timedelta(minutes=OFF)).date()
     if r.get("from") or r.get("to"):
         try:
             f = date.fromisoformat(r.get("from") or "")
@@ -665,6 +667,10 @@ def _schedule():
 from .ops_api import router as _ops_router  # noqa: E402  (imports _window and friends from this module)
 
 app.include_router(_ops_router)
+
+from .diag_api import router as _diag_router  # noqa: E402
+
+app.include_router(_diag_router)
 
 from .home_api import router as _home_router  # noqa: E402
 
