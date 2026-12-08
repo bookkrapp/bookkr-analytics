@@ -1,40 +1,57 @@
 // Shared pieces of the Technical / AI tabs and the Fix board: compact issue rows, the sticky selection bar,
 // the brief download link and the bulk actions (status, remove, restore).
 import { useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
-import { apiFetch } from "../api";
+import { Link, useSearchParams } from "react-router-dom";
 import { Table } from "../components";
 import { fmtNum } from "../format";
-import { PriorityBadge, SEV, Trend } from "./FrictionReport";
+import { getReviewer, post } from "./Friction";
+import { PriorityBadge, SevText, STATUS_LABEL, Trend } from "./FrictionReport";
 
 /** The server's cap on one brief. */
-export const BRIEF_MAX = 25;
+const BRIEF_MAX = 25;
 
-export const briefUrl = (ids: number[]) => `/api/friction/agent-brief?ids=${ids.join(",")}`;
+const briefUrl = (ids: number[]) => `/api/friction/agent-brief?ids=${ids.join(",")}`;
 
-export const COLUMNS = [["todo", "To do"], ["in_progress", "In progress"], ["fixed", "Fixed"]] as const;
+export const COLUMNS = (["todo", "in_progress", "fixed"] as const).map((k) => [k, STATUS_LABEL[k]] as const);
+
+export type Group = "" | "technical" | "ai";
+export const GROUPS: [Group, string][] = [["", "All"], ["technical", "Technical"], ["ai", "AI"]];
+
+/** The `?group=` filter of the board pages. */
+export function useGroupParam(): [Group, (g: Group) => void] {
+  const [sp, setSp] = useSearchParams();
+  const g = sp.get("group");
+  return [g === "technical" || g === "ai" ? g : "", (k) => setSp(k ? { group: k } : {})];
+}
+
+/** The ticked issue ids. `drop` forgets only some of them (a single-card action); `clear` forgets all. */
+export function useSelection() {
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  return {
+    selected, ids: [...selected],
+    toggle: (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; }),
+    clear: () => setSelected((s) => (s.size ? new Set() : s)),
+    drop: (ids: number[]) => setSelected((s) => new Set([...s].filter((i) => !ids.includes(i)))),
+  };
+}
 
 /** Bulk actions against the friction routes. Each resolves true when it worked; on failure `error` says why. */
-// read at click time: the issue page's "Your name" box may have just changed it
-const reviewerName = () => { try { return localStorage.getItem("ba.reviewer") ?? ""; } catch { return ""; } };
-
 export function useIssueActions() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const post = async (path: string, body: object) => {
+  const act = async (path: string, body: object) => {
     setBusy(true); setError(null);
     try {
-      const res = await apiFetch(`/api/friction/issues/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, by: reviewerName() }) });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail ?? res.statusText);
+      await post(`/api/friction/issues/${path}`, { ...body, by: getReviewer() });   // read at click time: the "Your name" box may have just changed
       setBusy(false);
       return true;
     } catch (e: any) { setError(e.message); setBusy(false); return false; }
   };
   return {
     busy, error,
-    setStatus: (ids: number[], status: string) => post("status", { ids, status }),
-    remove: (ids: number[]) => post("remove", { ids }),
-    restore: (ids: number[]) => post("restore", { ids }),
+    setStatus: (ids: number[], status: string) => act("status", { ids, status }),
+    remove: (ids: number[]) => act("remove", { ids }),
+    restore: (ids: number[]) => act("restore", { ids }),
   };
 }
 
@@ -55,7 +72,7 @@ export function IssueRows({ rows, selected, onToggle, onAdd, busy }: {
       { key: "users", label: "Users", num: true, render: (r) => fmtNum(r.users) },
       { key: "chats", label: "Chats", num: true, render: (r) => fmtNum(r.chats) },
       { key: "trend", label: "vs previous", render: (r) => <Trend cur={r.chats} prev={r.prev_chats} trend={r.trend} /> },
-      { key: "sev", label: "Severity", render: (r) => { const [s, c] = SEV(r.avg_severity); return <span className={`sev-txt ${c}`}>● {s}</span>; } },
+      { key: "sev", label: "Severity", render: (r) => <SevText s={r.avg_severity} /> },
       ...(onAdd ? [{ key: "add", label: "", render: (r: any) => <button className="btn" disabled={busy} onClick={() => onAdd(r.id)}>Add to board</button> }] : []),
     ]} />
   );
