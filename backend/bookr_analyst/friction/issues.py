@@ -28,6 +28,8 @@ MAX_ATTEMPTS = 3
 SEV_W = {"high": 3, "medium": 2, "low": 1}
 CLOSED = ("fixed", "wont_fix", "not_issue")
 STATUSES = ("open", "in_progress", "fixed", "wont_fix", "not_issue")
+STATUS_LABEL = {"open": "Open", "in_progress": "Planned", "fixed": "Fixed", "wont_fix": "Won't fix", "not_issue": "Not an issue"}
+GROUP_BUCKETS = {"technical": ("technical",), "ai": ("intent", "suggestion")}
 INTENT_LLM_OWNERS = {"unified_intent_extraction", "unified_chat_route", "hotel_intent_extraction",
                      "multi_city_intent", "multi_route_check", "soft_signals"}
 
@@ -326,11 +328,55 @@ def journey_filter(journey: str | None, alias: str = "i") -> tuple[str, list]:
             [journey])
 
 
+def group_filter(group: str | None, alias: str = "i") -> str:
+    """SQL keeping only items of one Tech & AI group: technical, or ai (intent + suggestion)."""
+    if not group:
+        return ""
+    if group not in GROUP_BUCKETS:
+        raise ValueError("group must be technical or ai")
+    return f"AND {alias}.bucket IN ({', '.join(repr(b) for b in GROUP_BUCKETS[group])})"
+
+
+def range_days(range_: str | None, frm: str | None, to: str | None, today: date) -> tuple[date, date]:
+    """IST days a top-bar range covers (7d = today-6..today). Raises ranges.RangeError on a bad range or one over 92 days."""
+    from ..ranges import IST, parse_range
+    parse_range(range_, frm, to, datetime(today.year, today.month, today.day, 12) - IST)   # validation only
+    if frm is not None or to is not None:
+        return date.fromisoformat(frm), date.fromisoformat(to)
+    preset = range_ or "today"
+    if preset == "today":
+        return today, today
+    if preset == "yesterday":
+        return today - timedelta(days=1), today - timedelta(days=1)
+    if preset == "7d":
+        return today - timedelta(days=6), today
+    if preset == "30d":
+        return today - timedelta(days=29), today
+    return today.replace(day=1), today
+
+
+def coverage(start: date, end: date, analysed_days) -> dict:
+    """Which IST days of the range the LLM judge has covered. Today is missing until it has been analysed."""
+    days = [(start + timedelta(days=n)).isoformat() for n in range((end - start).days + 1)]
+    seen = set(analysed_days)
+    missing = [d for d in days if d not in seen]
+    n = len(days) - len(missing)
+    return {"days": len(days), "analysed": n, "missing": missing, "note": f"{n} of {len(days)} days analysed"}
+
+
 def period_report(period: str, anchor: date, journey: str | None = None) -> dict:
     start, end = bounds(period, anchor)
-    pstart, pend = previous(period, start)
+    return range_report(start, end, journey, None, period=period, prev=previous(period, start))
+
+
+def range_report(start: date, end: date, journey: str | None = None, group: str | None = None,
+                 period: str | None = None, prev: tuple[date, date] | None = None) -> dict:
+    """The priority report for any run of IST days. The previous window is the same length, right before it
+    (period_report passes the calendar-previous period instead)."""
+    pstart, pend = prev or (start - ((end - start) + timedelta(days=1)), start - timedelta(days=1))
     s, e, ps, pe = (x.isoformat() for x in (start, end, pstart, pend))
     jf, jp = journey_filter(journey)
+    jf += " " + group_filter(group)
     with conn() as c:
         cur = {r["id"]: dict(r) for r in c.execute(ISSUE_STATS.format(jf=jf), (s, e, *jp))}
         prev = {r["id"]: dict(r) for r in c.execute(ISSUE_STATS.format(jf=jf), (ps, pe, *jp))}
@@ -367,6 +413,8 @@ def period_report(period: str, anchor: date, journey: str | None = None) -> dict
         p = prev.get(iid)
         if not x and not p:
             continue
+        if group and m["bucket"] not in GROUP_BUCKETS[group]:
+            continue
         x = x or {"items": 0, "chats": 0, "users": 0, "sev": 0, "high": 0, "booked_chats": 0, "first_day": None, "last_day": None}
         regression = m["status"] == "fixed" and m["status_at"] and x["last_day"] and x["last_day"] >= m["status_at"][:10]
         score = round(x["users"] * (x["sev"] or 0), 1)
@@ -377,6 +425,7 @@ def period_report(period: str, anchor: date, journey: str | None = None) -> dict
             "lane_label": TX.FIX_LANE_LABEL.get(m["fix_lane"], m["fix_lane"]),
             "recommended_fix": m["recommended_fix"], "lesson": m["lesson"], "status": m["status"],
             "status_note": m["status_note"], "status_at": m["status_at"],
+            "status_label": STATUS_LABEL.get(m["status"], m["status"]),
             "chats": x["chats"], "users": x["users"], "items": x["items"], "high": x["high"],
             "avg_severity": round(x["sev"] or 0, 2), "booked_chats": x["booked_chats"],
             "prev_chats": (p or {}).get("chats", 0), "first_day": x["first_day"], "last_day": x["last_day"],
@@ -384,7 +433,7 @@ def period_report(period: str, anchor: date, journey: str | None = None) -> dict
             "score": score, "regression": bool(regression),
             "new_this_period": bool(m["created_at"][:10] >= s),
         })
-    active = sorted((i for i in issues if i["chats"] and (i["status"] not in CLOSED or i["regression"])),
+    active = sorted((i for i in issues if i["chats"] and (i["status"] == "open" or i["regression"])),
                     key=lambda i: (-i["score"], -i["chats"], i["id"]))
     for rank, i in enumerate(active, 1):
         i["rank"] = rank
@@ -393,7 +442,7 @@ def period_report(period: str, anchor: date, journey: str | None = None) -> dict
         i["trend"] = "new" if not i["prev_chats"] else "up" if d > 0 else "down" if d < 0 else "flat"
     gone = sorted((i for i in issues if not i["chats"] and i["prev_chats"] and i["status"] not in ("not_issue",)),
                   key=lambda i: -i["prev_chats"])
-    closed = [i for i in issues if i["chats"] and i["status"] in CLOSED and not i["regression"]]
+    closed = [i for i in issues if i["chats"] and i["status"] != "open" and not i["regression"]]
 
     by_bucket = {b: {"bucket": b, "label": TX.BUCKET_LABEL[b], "chats": 0, "issues": 0} for b in TX.BUCKETS}
     for i in active:
@@ -423,7 +472,7 @@ def period_report(period: str, anchor: date, journey: str | None = None) -> dict
     for k, t in tmap.items():
         t["prev_chats"] = prev_types.get(k, 0)
     return {
-        "period": period, "start": s, "end": e, "prev_start": ps, "prev_end": pe,
+        "period": period or "range", "start": s, "end": e, "prev_start": ps, "prev_end": pe,
         "baseline": base, "judged_chats": judged_chats, "read_by_judge": read_by_judge,
         "coverage": {"days": len(runs), "judged_days": sum(r["mode"] == "llm" for r in runs),
                      "rules_only_days": sorted(r["day"] for r in runs if r["mode"] != "llm"),
