@@ -107,9 +107,9 @@ one day of chats ──► rule signals (score) ──► LLM judge (Claude, opt
 
 ## Friction Finder on your laptop
 
-A launchd job on your Mac catches up every day the LLM judge has not analysed yet (oldest first, at most `max_days` per run), using your Claude CLI login (never an API key). It then groups issues, writes briefs and refreshes the RAG pack. Results are written to the shared analyst database, so they appear on UAT when the run ends. A day counts as analysed when `friction.runs` has an `llm` run with status `done` for it.
+A launchd job on your Mac analyses the chats since its last run, using your Claude CLI login (never an API key): every IST day after the newest one analysed, and always the last `recent_days` (3), up to yesterday, at most `max_days` (7). Older gaps are left alone, since those issues may be fixed by now. A chat belongs to the day of its last user message and is judged **once**: `friction.analysed_chats` records every chat Claude looked at, and later runs skip it, so a chat that goes on into another day is never judged twice or replaced (a chat continued on a later day keeps its first judgement; the later messages are not analysed). It then groups issues, writes briefs and refreshes the RAG pack. Results are written to the shared analyst database, so they appear on UAT when the run ends. A day counts as analysed when `friction.runs` has an `llm` run with status `done` for it.
 
-1. Edit `config/friction_schedule.json`: `days` (mon..sun), `time` (24-hour HH:MM, local), `max_days` (default 7), `lookback_days` (default 30).
+1. Edit `config/friction_schedule.json`: `days` (mon..sun), `time` (24-hour HH:MM, local), `max_days` (default 7), `recent_days` (default 3).
 2. From `backend/`, run `.venv/bin/python scripts/install_friction_job.py` (add `--print` to preview). Re-run it after every edit to the schedule.
 3. Check `data/logs/friction-job.log`. `python scripts/run_friction.py --dry-run` lists the missing days without syncing or judging.
 4. Remove the job with `python scripts/install_friction_job.py --uninstall`.

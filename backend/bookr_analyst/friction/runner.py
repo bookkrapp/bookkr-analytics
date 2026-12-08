@@ -133,6 +133,29 @@ def _rules_items(sig: list[dict], turns: list[dict]) -> list[dict]:
     return items
 
 
+def judged_before(c, session_ids: list[str]) -> set[str]:
+    """The chats Claude has already looked at: in analysed_chats, or (from before that table) with a finding from an
+    llm run. A run skips them, so a chat that goes on into a later day is never judged twice."""
+    out: set[str] = set()
+    for i in range(0, len(session_ids), 400):
+        chunk = session_ids[i:i + 400]
+        q = ",".join("?" * len(chunk))
+        out |= {r[0] for r in c.execute(
+            f"""SELECT session_id FROM analysed_chats WHERE session_id IN ({q})
+                UNION SELECT f.session_id FROM findings f JOIN runs r ON r.id = f.run_id
+                 WHERE r.mode = 'llm' AND f.session_id IN ({q})""", chunk + chunk)}
+    return out
+
+
+def _record_judged(c, session_ids: list[str], day: date, run_id: int) -> None:
+    at = now_iso()
+    for i in range(0, len(session_ids), 400):
+        chunk = session_ids[i:i + 400]
+        c.execute("INSERT INTO analysed_chats (session_id, day, run_id, analysed_at) VALUES "
+                  + ",".join(["(?,?,?,?)"] * len(chunk)) + " ON CONFLICT (session_id) DO NOTHING",
+                  [v for sid in chunk for v in (sid, day.isoformat(), run_id, at)])
+
+
 def run_day(day: date, use_llm: bool | None = None, triggered_by: str = "cli", run_id: int | None = None,
             session_ids: list[str] | None = None) -> dict:
     cfg = S.config()
@@ -144,12 +167,13 @@ def run_day(day: date, use_llm: bool | None = None, triggered_by: str = "cli", r
         run_id = _create_run(day, use_llm, triggered_by)
     try:
         bundles = load_day(day, exclude_internal=cfg.get("exclude_internal_users", True), session_ids=session_ids)
-        with conn() as c:
-            reviewed = {r[0] for r in c.execute("SELECT DISTINCT session_id FROM items WHERE verdict <> 'pending'")}
+        with conn() as c:   # reviewed by a person, or judged by Claude in an earlier run: left as they are
+            skip = {r[0] for r in c.execute("SELECT DISTINCT session_id FROM items WHERE verdict <> 'pending'")}
+            skip |= judged_before(c, [b["facts"]["session_id"] for b in bundles])
         todo, skipped = [], 0
         for b in bundles:
             sid = b["facts"]["session_id"]
-            if sid in reviewed:
+            if sid in skip:
                 skipped += 1
                 continue
             b["signals"] = S.compute(b)
@@ -161,10 +185,11 @@ def run_day(day: date, use_llm: bool | None = None, triggered_by: str = "cli", r
         results: dict[str, dict] = {}   # session_id -> {summary, items, source}
         usage = {"input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
         judged = 0
+        not_judged: set[str] = set()   # over the per-run cap, or Claude's answer failed: free for a later run
         if mode == "llm":
-            cands = [b for b in todo if b["score"] >= th["judge_min_score"]]
-            cands.sort(key=lambda b: -b["score"])
-            cands = cands[: cfg["llm"]["max_sessions_per_run"]]
+            ranked = sorted((b for b in todo if b["score"] >= th["judge_min_score"]), key=lambda b: -b["score"])
+            cands = ranked[: cfg["llm"]["max_sessions_per_run"]]
+            not_judged.update(b["facts"]["session_id"] for b in ranked[len(cands):])
             with conn() as c:
                 fps = [dict(r) for r in c.execute(
                     "SELECT type, what_went_wrong, review_note FROM items WHERE verdict = 'not_friction' "
@@ -190,6 +215,7 @@ def run_day(day: date, use_llm: bool | None = None, triggered_by: str = "cli", r
                             results[sid] = {"summary": out["summary"], "items": items, "source": "llm"}
                     except Exception as e:  # one bad call should not kill the run
                         traceback.print_exc()
+                        not_judged.add(sid)
                         if b["score"] >= th["flag_min_score"]:
                             results[sid] = {"summary": f"LLM review failed ({type(e).__name__}: {str(e)[:160]}); showing rule signals.",
                                             "items": _rules_items(b["signals"], b["turns"]), "source": "rules"}
@@ -244,6 +270,8 @@ def run_day(day: date, use_llm: bool | None = None, triggered_by: str = "cli", r
                          it.get("guidance"), it.get("confidence"), it.get("source"),
                          it["bucket"], it["owner"], it["fix_lane"], it["served_model"], int(bool(it.get("lesson_is_rule")))))
                     n_items += 1
+            if mode == "llm":
+                _record_judged(c, [sid for sid in analysed if sid not in not_judged], day, run_id)
             c.execute("""UPDATE runs SET status='done', finished_at=?, sessions_flagged=?, items=?, sessions_judged=?,
                          input_tokens=?, output_tokens=?, cost_usd=?, progress=? WHERE id=?""",
                       (now_iso(), len(results), n_items, judged, usage["input_tokens"], usage["output_tokens"],

@@ -1,7 +1,11 @@
-"""Laptop catch-up job: analyse every day the LLM judge has not yet covered.
+"""Laptop job: analyse the chats since the last run, newest days only.
 
-    python scripts/run_friction.py --dry-run        # print the missing days, run nothing
+    python scripts/run_friction.py --dry-run        # print the days this run would analyse, run nothing
     python scripts/run_friction.py [--max-days N]
+
+Each run takes every IST day after the newest one analysed, and always the last `recent_days` (3), up to yesterday:
+at most `max_days` (7) of them. Older gaps are left alone, since those issues may be fixed by now. A chat belongs to
+the day of its last user message and is judged once (friction.analysed_chats); later runs skip it.
 
 Started by launchd (see install_friction_job.py). Runs the judge through the Claude Code CLI login, never an
 API key, then groups issues, writes briefs and refreshes the RAG pack. Results go to the shared analyst
@@ -28,20 +32,18 @@ LOCK = ROOT / "data" / "friction-job.lock"
 SCHEDULE = ROOT / "config" / "friction_schedule.json"
 
 
-def missing_days(analysed: set[date], today: date, lookback: int, since: date | None = None) -> list[date]:
-    """Days not yet analysed, oldest first. Yesterday is the newest; nothing before `since` (SYNC_SINCE)."""
+def days_to_run(analysed: set[date], today: date, recent: int, cap: int, since: date | None = None) -> list[date]:
+    """The days this run analyses, oldest first: every day after the newest analysed one and always the last `recent`
+    days, at most the last `cap`, yesterday the newest, nothing before `since` (SYNC_SINCE), analysed days left out."""
     if since is None:
         from bookr_analyst.config import settings
         since = date.fromisoformat(settings.sync_since[:10]) if settings.sync_since else None
-    first = today - timedelta(days=lookback)
-    if since and since > first:
-        first = since
-    out, d = [], first
-    while d < today:
-        if d not in analysed:
-            out.append(d)
-        d += timedelta(days=1)
-    return out
+    newest = max((d for d in analysed if d < today), default=None)
+    oldest = today - timedelta(days=cap)
+    first = oldest if newest is None else min(newest + timedelta(days=1), today - timedelta(days=recent))
+    first = max(first, oldest, since or oldest)
+    days = (first + timedelta(days=n) for n in range((today - first).days))
+    return [d for d in days if d not in analysed]
 
 
 @contextmanager
@@ -105,20 +107,18 @@ def main(argv=None) -> int:
 
     cfg = json.loads(SCHEDULE.read_text()) if SCHEDULE.exists() else {}
     max_days = a.max_days or int(cfg.get("max_days", 7))
-    lookback = int(cfg.get("lookback_days", 30))
+    recent = int(cfg.get("recent_days", 3))
 
     from bookr_analyst.config import settings
 
     today = (datetime.now(timezone.utc) + timedelta(minutes=settings.tz_offset_minutes)).date()
     try:
-        days = missing_days(analysed_days(read_only=a.dry_run), today, lookback)
+        batch = days_to_run(analysed_days(read_only=a.dry_run), today, recent, max_days)
     except Exception as e:  # noqa: BLE001
         log(f"error: could not read the analyst database: {type(e).__name__}: {e}")
         return 2
 
-    batch = days[:max_days]
-    log(f"{len(days)} day(s) not yet analysed: {', '.join(map(str, days)) or 'none'}"
-        + (f" (this run: {len(batch)})" if len(days) > len(batch) else ""))
+    log(f"days to analyse: {', '.join(map(str, batch)) or 'none'} (chats judged before are skipped)")
     if a.dry_run or not batch:
         return 0
     if not cli_available():
