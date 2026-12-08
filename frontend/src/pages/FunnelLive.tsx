@@ -98,8 +98,7 @@ function ListDrawer({ spec, onClose }: { spec: ListSpec; onClose: () => void }) 
   );
 }
 
-/** A card that loads its section the first time it is opened, and keeps it. */
-/** An open fold starts its request only once the page's main answer for the current range has arrived (`ready`), so a
+/** A card that loads its section the first time it is opened, and keeps it. An open fold starts its request only once the page's main answer for the current range has arrived (`ready`), so a
  *  range change doesn't start the main reads and every open fold's reads at the same moment. */
 function Fold({ title, info, ready, children }: { title: string; info?: string; ready: boolean; children: ReactNode }) {
   const [opened, setOpened] = useState(false);
@@ -257,6 +256,8 @@ export default function FunnelLive() {
   const fresh = data && isFor(data.range, rangeParams()) ? data : null;
   const current = fresh && (fresh.journey ?? "") === journey ? fresh : null;
   const wait = loading || !error ? <Loading /> : <ErrorBox error={error} />;
+  // open folds wait for the main answer, but not for ever: if it failed, they load their own parts anyway
+  const foldsReady = !!current || (!loading && !!error);
   const errors: Record<string, string> = fresh?.errors ?? {};
   const h = fresh?.headline;
   const stages: any[] | null = current?.stages ?? null;
@@ -294,7 +295,7 @@ export default function FunnelLive() {
           )) : <Broken error={errors.stages} />}
         </Card>
 
-        <Fold title="Journeys compared" info="fl_journeys" ready={!!current}>
+        <Fold title="Journeys compared" info="fl_journeys" ready={foldsReady}>
           {!fresh ? wait : fresh.journeys ? (
             <Table cards rows={fresh.journeys} onRow={(r) => setJourney(r.journey)} cols={[
               { key: "journey", label: "Journey", render: (r) => JOURNEY_LABEL[r.journey] ?? r.journey },
@@ -304,9 +305,9 @@ export default function FunnelLive() {
             ]} />
           ) : <Broken error={errors.journeys} />}
         </Fold>
-        <Fold title="Speed & effort" ready={!!current}><Effort journey={journey} /></Fold>
-        <Fold title="Trip planning vs direct search" info="fl_planning" ready={!!current}><Planning /></Fold>
-        <Fold title="Checkout steps" ready={!!current}><Checkout open={setDrill} /></Fold>
+        <Fold title="Speed & effort" ready={foldsReady}><Effort journey={journey} /></Fold>
+        <Fold title="Trip planning vs direct search" info="fl_planning" ready={foldsReady}><Planning /></Fold>
+        <Fold title="Checkout steps" ready={foldsReady}><Checkout open={setDrill} /></Fold>
 
         {fresh && <div className="muted small">{fmtNum(fresh.excluded_accounts)} team and test accounts left out</div>}
       </div>
