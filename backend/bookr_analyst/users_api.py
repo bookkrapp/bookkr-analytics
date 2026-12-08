@@ -9,10 +9,9 @@ behaviour are heavier, so they are read only when asked for (`?part=`) and cache
 """
 from __future__ import annotations
 
-import time
-from typing import Callable, Literal
+from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 
 from . import live, live_page
 from .readers.users import read_active_people, read_user_counts
@@ -65,25 +64,6 @@ def signups(range: str | None = None, frm: str | None = Query(None, alias="from"
     return live_page.respond(f"users signups {r.key}", f"users:signups:{r.key}", compute)
 
 
-FAILED_PART_TTL_S = live.NUMBERS_TTL_S
-
-
-def _part(label: str, key: str, compute: Callable[[], dict]) -> dict:
-    """`compute()` cached for 5 minutes (the heavy parts), its time logged. An answer with an error in it is kept for
-    20 s only, so a part that failed once isn't stuck for 5 minutes. 503 when Bookkr's database can't be used."""
-    hit = live._cache_get(key)
-    if hit is not None:
-        return hit
-    try:
-        t0 = time.monotonic()
-        out = compute()
-    except live.LiveUnavailable as e:
-        raise HTTPException(503, str(e)) from None
-    print(f"{label} {round((time.monotonic() - t0) * 1000)} ms", flush=True)
-    live._cache_put(key, FAILED_PART_TTL_S if out["errors"] else PART_TTL_S, out)
-    return out
-
-
 @router.get("/activity")
 def activity(range: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None,
              part: Part | None = None):
@@ -101,7 +81,7 @@ def activity(range: str | None = None, frm: str | None = Query(None, alias="from
             days = out["retention_days"] or {"median_gap_days": None, "days_active_histogram": None}
             retention = out["retention"] and {**out["retention"], **days}
             return {"part": part, "read_at": live_page.iso(now), "retention": retention, "errors": errors}
-        return _part("users retention", "users:activity:retention", compute_retention)
+        return live_page.respond("users retention", "users:activity:retention", compute_retention, ttl_s=PART_TTL_S)
 
     if part == "behaviour":
         def compute_behaviour():
@@ -111,7 +91,8 @@ def activity(range: str | None = None, frm: str | None = Query(None, alias="from
             errors.update(read_errors)
             return {"part": part, "range": live_page.range_info(r), "read_at": live_page.iso(now),
                     "behaviour": out["behaviour"], "errors": errors}
-        return _part(f"users behaviour {r.key}", f"users:activity:behaviour:{r.key}", compute_behaviour)
+        return live_page.respond(f"users behaviour {r.key}", f"users:activity:behaviour:{r.key}", compute_behaviour,
+                                 ttl_s=PART_TTL_S)
 
     def compute():
         errors: dict[str, str] = {}

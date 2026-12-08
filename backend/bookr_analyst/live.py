@@ -52,12 +52,13 @@ _pool_lock = threading.Lock()
 
 
 def warm_up() -> None:
-    """Open the pool's connections in the background, so the first page doesn't pay for them (about a second each from
-    India). Never raises: an unreachable production just leaves the pool to open on first use."""
+    """Open the pool's connections and read the excluded accounts in the background, so the first page doesn't pay for
+    them (about a second each from India). Never raises: an unreachable production just leaves the pool to open on first use."""
     def go():
         try:
             if settings.source_database_url:
                 _get_pool()
+                excluded_ids({})  # and the excluded accounts, which every page needs before its own reads
         except Exception:  # noqa: BLE001
             traceback.print_exc()
     threading.Thread(target=go, name="live-pool-warmup", daemon=True).start()
@@ -225,5 +226,12 @@ def excluded_ids(errors: dict[str, str]) -> list[str]:
     hit = _cache_get("excluded")
     if hit is not None:
         return hit["ids"]
-    with transaction() as con:
-        return excluded(con, errors)["ids"]
+    with _excluded_lock:  # pages that load several endpoints at once share one lookup instead of each opening one
+        hit = _cache_get("excluded")
+        if hit is not None:
+            return hit["ids"]
+        with transaction() as con:
+            return excluded(con, errors)["ids"]
+
+
+_excluded_lock = threading.Lock()

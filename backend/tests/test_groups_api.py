@@ -104,6 +104,12 @@ def test_stage_filter_and_offset(env):
     assert env.client.get("/api/groups?range=7d&stage=nope").status_code == 422
 
 
+def test_a_stage_or_page_is_picked_from_one_read_of_the_range(env):
+    for q in ("", "&stage=searched", "&stage=booked", "&offset=3"):
+        assert env.client.get(f"/api/groups?range=7d{q}").status_code == 200
+    assert sum(1 for c in env.calls if c[0] == "groups") == 1
+
+
 def test_bad_range_is_400(env):
     assert env.client.get("/api/groups?from=2026-01-01&to=2026-12-01").status_code == 400
     assert env.client.get("/api/groups?range=nope").status_code == 400

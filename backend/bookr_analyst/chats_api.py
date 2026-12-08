@@ -8,11 +8,10 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query
 
 from . import live, live_page
+from .readers.funnel import JOURNEYS
 from .readers.chat import LIST_LIMIT, read_bookings, read_chat, read_chat_list, read_llm, read_messages, read_searches
 
 router = APIRouter(prefix="/api")
-
-from .readers.funnel import JOURNEYS
 
 Flag = Literal["any", "yes", "no"]
 Journey = Literal["any", *JOURNEYS]

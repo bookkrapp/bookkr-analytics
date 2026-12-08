@@ -29,6 +29,14 @@ PII_KEYS = {
 # A bare `name` is not here on purpose: it would also drop hotel and airline names from cards.
 
 
+def _key(k: str) -> str:
+    """A key as PII_KEYS is matched: case, `_` and `-` ignored, so `contact_name`, `PNR` and `Phone-Number` are caught."""
+    return k.lower().replace("_", "").replace("-", "")
+
+
+_PII = {_key(k) for k in PII_KEYS}
+
+
 def mask_text(s: str | None, max_len: int | None = None) -> str | None:
     if not isinstance(s, str):  # None / NaN from pandas
         return None
@@ -60,7 +68,7 @@ def mask_email(email: str | None) -> str | None:
 
 def mask_obj(v: Any) -> Any:
     if isinstance(v, dict):
-        return {k: ("[redacted]" if k in PII_KEYS else mask_obj(x)) for k, x in v.items()}
+        return {k: ("[redacted]" if isinstance(k, str) and _key(k) in _PII else mask_obj(x)) for k, x in v.items()}
     if isinstance(v, list):
         return [mask_obj(x) for x in v]
     if isinstance(v, str):

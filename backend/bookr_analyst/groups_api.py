@@ -26,23 +26,23 @@ def groups(range: str | None = None, frm: str | None = Query(None, alias="from")
     now = live_page.utcnow()
     r = live_page.range_or_400(range, frm, to, now)
 
-    def compute():
+    def compute():  # the whole range, once: a stage or a page is then picked from it without reading again
         errors: dict[str, str] = {}
         ids = live.excluded_ids(errors)
         out, read_errors = live_page.compared(
             r, ids, {"numbers": read_group_numbers},
             {"groups": lambda con: read_groups(con, r.start, r.end, ids)})
         errors.update(read_errors)
-        rows = out["groups"]  # None when it couldn't be read: conversion and list are blank, errors["groups"] says why
-        shown = None if rows is None else [g for g in rows if stage is None or g["stage"] == stage]
         return {"range": live_page.range_info(r), "read_at": live_page.iso(now), "excluded_accounts": len(ids),
-                "numbers": out["numbers"], "conversion": None if rows is None else conversion(rows),
-                "list": None if shown is None else shown[offset:offset + LIST_LIMIT],
-                "total": None if shown is None else len(shown), "offset": offset, "limit": LIST_LIMIT,
-                "errors": errors}
+                "numbers": out["numbers"], "groups": out["groups"], "errors": errors}
 
-    key = f"{r.key}:{stage}:{offset}"
-    return live_page.respond(f"groups {key}", f"groups:{key}", compute)
+    whole = live_page.respond(f"groups {r.key}", f"groups:{r.key}", compute)
+    rows = whole["groups"]  # None when it couldn't be read: conversion and list are blank, errors["groups"] says why
+    shown = None if rows is None else [g for g in rows if stage is None or g["stage"] == stage]
+    return {**{k: v for k, v in whole.items() if k != "groups"},
+            "conversion": None if rows is None else conversion(rows),
+            "list": None if shown is None else shown[offset:offset + LIST_LIMIT],
+            "total": None if shown is None else len(shown), "offset": offset, "limit": LIST_LIMIT}
 
 
 @router.get("/groups/{group_id}")
