@@ -22,15 +22,6 @@ export const NAV: Section[] = [
     ],
   },
   {
-    path: "/funnel", label: "Funnel", icon: "🔻", subs: [
-      { key: "conversion", label: "Conversion", icon: "🔻", question: "How far do chats get, from the first message to a booking, and where do they stop?", applies: { ...STD, journey: true } },
-      { key: "effort", label: "Speed & effort", icon: "⏱️", question: "How much effort does it take a user to reach a search?", applies: { ...STD, journey: true } },
-      { key: "journeys", label: "Journeys compared", icon: "🧭", question: "Which kinds of trips do users come for, and which ones convert?", applies: STD },
-      { key: "planning", label: "Trip planning", icon: "🗺️", question: "Do users ask Bookkr to plan a trip or search directly, and how far do plans get?", applies: STD },
-      { key: "checkout", label: "Checkout steps", icon: "🧾", question: "Once a user starts booking, at which checkout step do they drop off?", applies: STD },
-    ],
-  },
-  {
     path: "/ops", label: "Booking & payment ops", icon: "💳", subs: [
       { key: "attention", label: "Needs action", icon: "🚨", question: "What needs someone now: money taken with no booking, bookings stuck at TripJack, customers waiting on support?", applies: { all_time: true, internal: true } },
       { key: "payments", label: "Payments", icon: "💳", question: "How many Razorpay payments succeed, by method, why do the rest fail, and what was refunded?", applies: STD },
@@ -59,7 +50,6 @@ export const NAV: Section[] = [
       { key: "operations", label: "Operations", icon: "🩺", question: "Are Bookkr's services up, and did the hotel catalogue sync run?", applies: {} },
     ],
   },
-  { path: "/conversations", label: "Conversations", icon: "💬", subs: [] },
   { path: "/ask", label: "Ask", icon: "❓", subs: [] },
   {
     path: "/friction", label: "Friction Finder", icon: "🔍", subs: [
@@ -76,11 +66,39 @@ export const NAV: Section[] = [
 ];
 
 /** The new live pages (Home first). Old pages below stay on the synced copy. */
-export const NAV_NEW: Section[] = [{ path: "/home", label: "Home", icon: "🏠", subs: [] }];
+export const NAV_NEW: Section[] = [
+  { path: "/home", label: "Home", icon: "🏠", subs: [] },
+  {
+    path: "/bookings", label: "Bookings", icon: "🎫", subs: [
+      { key: "bookings", label: "Bookings", icon: "🎫", question: "How many flights and hotels were booked, for how much, and which bookings are they?", applies: { date: true } },
+      { key: "payments", label: "Payments", icon: "💳", question: "How many payment attempts succeeded, which methods and reasons fail, and what was refunded?", applies: { date: true } },
+      { key: "demand", label: "Demand", icon: "🔎", question: "What do people search for, and which routes, airlines and cities do they actually book?", applies: { date: true } },
+    ],
+  },
+  {
+    path: "/people", label: "Users", icon: "👥", subs: [
+      { key: "signups", label: "Sign-ups & sources", icon: "✍️", question: "Who signed up, how, and where did they come from?", applies: { date: true } },
+      { key: "activity", label: "Activity & retention", icon: "🙋", question: "How many people use Bookkr, do they come back, and who uses it most?", applies: { date: true } },
+      { key: "wallet", label: "Wallet & referrals", icon: "👛", question: "How much wallet credit is out there, are vouchers being used, and how are referrals going?", applies: { date: true } },
+    ],
+  },
+  { path: "/conversion", label: "Funnel", icon: "🔻", subs: [] },
+  { path: "/groups-live", label: "Groups", icon: "👥", subs: [] },
+  { path: "/support", label: "Support", icon: "🎧", subs: [] },
+  { path: "/conversations", label: "Conversations", icon: "💬", subs: [] },
+  {
+    path: "/tech", label: "Tech & AI issues", icon: "🛠️", subs: [
+      { key: "technical", label: "Technical", icon: "⚙️", question: "Which technical problems hurt users most, and what should engineering fix first?", applies: { date: true } },
+      { key: "ai", label: "AI", icon: "🤖", question: "Where did the AI misread or mishandle chats, and what should change in prompts and training data?", applies: { date: true } },
+      { key: "quality", label: "Ratings & errors", icon: "👍", question: "How do users rate Bookkr's replies, and which endpoints fail?", applies: { date: true } },
+      { key: "services", label: "Services", icon: "🩺", question: "Are Bookkr's services up right now?", applies: {} },
+    ],
+  },
+];
 
-export const section = (path: string) => NAV.find((s) => s.path === path)!;
+export const section = (path: string) => [...NAV_NEW, ...NAV].find((s) => s.path === path)!;
 
-/** The sub-page from the URL (/funnel/:sub), falling back to the first one. */
+/** The sub-page from the URL (/overview/:sub), falling back to the first one. */
 export function useSub(path: string): Sub {
   const { sub } = useParams();
   const s = section(path);

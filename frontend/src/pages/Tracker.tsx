@@ -69,10 +69,10 @@ const GROUPS: { group: string; rows: Row[] }[] = [
 ];
 
 const BEYOND = [
-  { feature: "Checkout steps funnel (fare → travellers → … → payment → confirmed), drilling to each stalled attempt's chat", to: "/funnel/checkout" },
+  { feature: "Checkout steps funnel (fare → travellers → … → payment → confirmed), drilling to each stalled attempt's chat", to: "/conversion" },
   { feature: "Traffic sources, referrers, landing pages and campaigns that bring bookers", to: "/growth/sources" },
   { feature: "Drill-downs: bookings, payments, checkout attempts, tickets and ratings open their chat", to: "/overview/bookings" },
-  { feature: "Funnel by journey, trip planning vs direct, Friction Finder, Ask, Conversations explorer (Bookr Analyst's own)", to: "/funnel/conversion" },
+  { feature: "Funnel by journey, trip planning vs direct, Friction Finder, Ask, Conversations explorer (Bookr Analyst's own)", to: "/conversion" },
 ];
 
 export default function Tracker() {

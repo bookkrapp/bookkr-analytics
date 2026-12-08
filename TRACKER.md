@@ -59,6 +59,7 @@ Last updated: 2026-12-07
 | 3d | Email the daily / weekly / monthly brief | ⏳ Next |
 | 2 | Ask: text-to-SQL agent | ✅ Built 2026-11-24 (`ask.py`, `/ask` page). Read-only, analyst tables only, logged in `friction.ask_log`. On Render it needs `ANTHROPIC_API_KEY` (the Claude Code login isn't in the container). Save-as-tile: later |
 | 4 | Scheduled reports (Slack/email), incremental sync for production volume | ⏳ Later |
+| S2 | **Live sections** (plan 2026-12-08): Bookings + booking detail + chat view, Users, Funnel, Groups, Support, Conversations, Tech & AI issues (Technical, AI, Ratings & errors, Services), laptop Friction job, menu of live pages only | ✅ Built on branch `live-sections`; before it's useful on UAT: set `OPS_EXCLUDED_EMAILS` on Render, remove or fix `FRICTION_DAILY_AT` there, install the laptop job (`python scripts/install_friction_job.py`) |
 | S1 | **Simplification, phase 1** (spec 2026-12-07): Home live from production, Bookkr admin login. Follow-on plans 2–7 are written after `live-check-2026-12-07.md`. | ✅ Shipped on branch `live-foundation` (not deployed: Render needs `BACKEND_URL` and `OPS_EXCLUDED_EMAILS` first) |
 
 ## 4. Decisions log

@@ -7,7 +7,7 @@ import time
 import traceback
 from datetime import date, datetime, timedelta, timezone
 
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, HTTPException, Query
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
@@ -19,6 +19,7 @@ from .friction import issues as IS
 from .friction import taxonomy as TX
 from .friction.export import GROUPS, build_example, dataset_items, finetune_candidates, write_export
 from .friction.signals import config as fconfig
+from .ranges import RangeError
 from .friction.store import all_dicts, as_dict, conn, load_export_file, now_iso
 
 router = APIRouter(prefix="/api/friction")
@@ -357,8 +358,54 @@ def list_periods():
     return {**IS.periods(), "grouping": IS.state()}
 
 
+def _range_brief_key(preset: str | None, frm, to, today: date) -> tuple[str, date] | None:
+    """The (period, start) of the brief the daily run writes for this range. The run analyses yesterday and anchors
+    its last7 on that day, so the 7d range reads the last7 brief that starts at yesterday - 6. Today has none."""
+    if frm is not None or to is not None:
+        return None
+    yesterday = today - timedelta(days=1)
+    if preset == "yesterday":
+        return "day", yesterday
+    if preset == "7d":
+        return "last7", yesterday - timedelta(days=6)
+    if preset == "month":
+        return "month", today.replace(day=1)
+    return None
+
+
+def _range_report(range_: str | None, frm: str | None, to: str | None, journey: str | None, group: str | None, closed: bool) -> dict:
+    try:
+        start, end = IS.range_days(range_, frm, to, today_ist())
+        rep = IS.range_report(start, end, journey, group)
+    except RangeError as e:
+        raise HTTPException(400, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    s, e = start.isoformat(), end.isoformat()
+    with conn() as c:
+        last = as_dict(c.execute("""SELECT finished_at, day FROM runs WHERE status = 'done' AND finished_at IS NOT NULL
+                                    ORDER BY id DESC LIMIT 1""").fetchone())
+    rep["coverage"] = {**rep["coverage"], **IS.coverage(start, end, rep["coverage"]["llm_days"])}
+    rep["last_run"] = {"at": last["finished_at"], "day": last["day"]} if last else None
+    key = _range_brief_key(range_, frm, to, today_ist())
+    rep["brief"] = IS.latest_brief(key[0], key[1].isoformat()) if key else None
+    rep["group"] = group
+    rep["closed"] = closed
+    if closed:
+        rep["issues"] = rep["closed_but_seen"]
+    return rep
+
+
 @router.get("/report")
-def report(period: str = "week", start: str | None = None, journey: str | None = None):
+def report(period: str = "week", start: str | None = None, journey: str | None = None,
+           range: str | None = None, from_: str | None = Query(None, alias="from"), to: str | None = None,
+           group: str | None = None, closed: int = 0):
+    if range is not None or from_ is not None or to is not None:
+        rep = _range_report(range, from_, to, journey, group, bool(closed))
+        rep["journey"] = journey
+        rep["grouping"] = IS.state()
+        rep["llm_enabled"] = J.llm_enabled()
+        return rep
     try:
         rep = IS.period_report(period, _anchor(start, period), journey)
     except ValueError as e:

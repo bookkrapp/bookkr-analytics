@@ -2,7 +2,7 @@ import { ReactNode, useEffect, useRef, useState } from "react";
 import {
   Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { delta, fmtDate } from "./format";
+import { delta, fmtDate, fmtNum } from "./format";
 import { useFilters } from "./filters";
 import { apiFetch } from "./api";
 import { G } from "./glossary";
@@ -284,13 +284,15 @@ export function Bars({ data, x, series, height = 240, stacked, fmt, xFmt, yFmt, 
   );
 }
 
-export function Table({ cols, rows, onRow, empty }: {
+export function Table({ cols, rows, onRow, empty, cards }: {
   cols: { key: string; label: string; num?: boolean; info?: string; render?: (r: any) => ReactNode }[];
   rows: any[]; onRow?: (r: any) => void; empty?: string;
+  /** At 800px and narrower, show each row as a stacked card (labels from the column headings). */
+  cards?: boolean;
 }) {
   if (!rows?.length) return <Empty text={empty} />;
   return (
-    <div className="table-wrap">
+    <div className={`table-wrap${cards ? " cards-mobile" : ""}`}>
       <div className="table-scroll">
       <table>
         <thead>
@@ -300,13 +302,40 @@ export function Table({ cols, rows, onRow, empty }: {
           {rows.map((r, i) => (
             <tr key={r.id ?? r.session_id ?? i} className={onRow ? "click" : ""} onClick={() => onRow?.(r)}>
               {cols.map((c) => (
-                <td key={c.key} className={c.num ? "num" : ""}>{c.render ? c.render(r) : r[c.key] ?? "—"}</td>
+                <td key={c.key} className={c.num ? "num" : ""} data-label={c.label}>{c.render ? c.render(r) : r[c.key] ?? "—"}</td>
               ))}
             </tr>
           ))}
         </tbody>
       </table>
       </div>
+    </div>
+  );
+}
+
+/** A section that couldn't be read: muted text, the reason on hover. */
+export const Broken = ({ why }: { why?: string }) => <div className="muted" title={why}>Couldn't read this</div>;
+
+/** A tile whose section couldn't be read: "—", a plain sub, the reason on hover. */
+export const BrokenKpi = ({ label, why }: { label: string; why?: string }) => (
+  <div title={why}><KpiC label={label} n={null} sub="Couldn't read this" /></div>
+);
+
+/** The small "now" tag beside live numbers. */
+export const NowTag = () => <span className="now-tag">now</span>;
+
+/** Previous/Next with "a–b of N". The page keeps its own offset and gets the new one through onChange. */
+export function Pager({ offset, total, limit, onChange, loading, prev = "Previous", next = "Next", noun, compact }: {
+  offset: number; total?: number | null; limit: number; onChange: (offset: number) => void; loading?: boolean;
+  prev?: string; next?: string; /** what is counted, for the empty "0 chats" text */ noun: string; /** tighter spacing */ compact?: boolean;
+}) {
+  return (
+    <div style={{ display: "flex", gap: compact ? 8 : 10, alignItems: "center", marginTop: compact ? 10 : 12, flexWrap: "wrap" }}>
+      <button className="btn" disabled={offset === 0 || loading} onClick={() => onChange(Math.max(0, offset - limit))}>{prev}</button>
+      <button className="btn" disabled={total == null || offset + limit >= total || loading} onClick={() => onChange(offset + limit)}>{next}</button>
+      <span className="muted small">
+        {total ? `${fmtNum(offset + 1)}–${fmtNum(Math.min(offset + limit, total))} of ${fmtNum(total)}` : `0 ${noun}`}
+      </span>
     </div>
   );
 }

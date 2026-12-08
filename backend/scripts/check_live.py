@@ -30,31 +30,37 @@ from bookr_analyst.readers import bookings, payments, support, users  # noqa: E4
 EXPECTED: dict[str, list[str]] = {
     'public."User"': ["id", "createdAt", "deletedAt", "signupSource", "email", "passwordHash", "phone"],
     'public."UserIdentity"': ["userId", "provider"],
-    'public."ChatSession"': ["id", "userId", "createdAt", "isGroupChat"],
+    # panelCards: only its stored size and each card's `type` (Funnel)
+    'public."ChatSession"': ["id", "userId", "createdAt", "isGroupChat", "panelCards"],
     'public."Message"': ["id", "chatSessionId", "userId", "role", "kind", "content", "metadata", "createdAt", "deletedAt"],
     'public."ChatSessionMember"': ["id", "chatSessionId", "userId", "role", "status", "joinedAt", "endedAt", "createdAt"],
     'public."ChatMembershipPeriod"': ["id", "membershipId", "visibleFrom", "endedAt", "createdAt"],
     'public."ChatInvite"': ["id", "chatSessionId", "channel", "createdBy", "createdAt", "revokedAt"],
     'public."ChatInviteRedemption"': ["id", "inviteId", "membershipId", "userId", "redeemedAt"],
     'public."FlightSearchRequest"': ["id", "chatSessionId", "userId", "createdAt", "originCode", "destinationCode",
-                                     "departureDate", "isRoundTrip"],
+                                     "departureDate", "isRoundTrip", "returnDate", "adults"],
     'public."FlightSearchResult"': ["id", "searchRequestId"],
-    'public."FlightOption"': ["id", "searchRequestId", "searchResultId"],
-    'public."HotelSearchRequest"': ["id", "chatSessionId", "userId", "createdAt", "destinationName"],
+    'public."FlightOption"': ["id", "searchResultId"],
+    'public."HotelSearchRequest"': ["id", "chatSessionId", "userId", "createdAt", "destinationName", "checkInDate",
+                                     "checkOutDate"],
     'public."HotelSearchResult"': ["id", "searchRequestId", "createdAt"],
     'public."FlightBooking"': ["id", "userId", "chatSessionId", "status", "createdAt", "updatedAt", "ticketedAt",
                                "cancelledAt", "amountPayable", "walletAmount", "currency", "failureReason",
                                "paymentOrderId", "paymentTransactionId", "paymentStatus", "provider",
-                               "providerBookingId", "confirmationEmailSentAt", "fareSnapshotJson", "bookResponseJson"],
+                               "providerBookingId", "confirmationEmailSentAt", "fareSnapshotJson", "bookResponseJson",
+                               # tested or counted only: `pnr IS NOT NULL`, cardinality("ticketNumbers"), the number
+                               # of bookRequestJson travellers; conditionsJson and pricingRules only IS NOT NULL
+                               "ticketNumbers", "pnr", "bookRequestJson", "conditionsJson", "pricingRules"],
     'public."HotelBookingState"': ["id", "userId", "chatSessionId", "status", "createdAt", "updatedAt", "cancelledAt",
                                    "amount", "walletAmount", "currency", "failureReason", "paymentOrderId", "isHold",
-                                   "refundAmount", "cancellationCharge", "stay"],
-    'payments."PaymentOrder"': ["id", "userId", "status", "referenceType", "referenceId", "razorpayOrderId",
+                                   "refundAmount", "cancellationCharge", "stay", "tripjackBookingId",
+                                   "travellers"],  # travellers: counted only
+    'payments."PaymentOrder"': ["id", "userId", "status", "amount", "referenceType", "referenceId", "razorpayOrderId",
                                 "authorizedAt", "capturedAt", "voidedAt", "createdAt"],
     'payments."PaymentTransaction"': ["id", "orderId", "status", "method", "amount", "errorDescription",
                                       "razorpayPaymentId", "createdAt"],
     'payments."Refund"': ["id", "transactionId", "status", "amount", "createdAt"],
-    'public."Wallet"': ["id", "userId"],
+    'public."Wallet"': ["id", "userId", "anyBalance", "flightBalance", "hotelBalance"],
     'public."WalletEntry"': ["id", "walletId", "kind", "status", "amount", "referenceType", "referenceId", "createdAt",
                              "updatedAt"],
     'public."SupportTicket"': ["id", "number", "userId", "status", "priority", "createdAt", "lastMessageAt", "closedAt"],
@@ -63,7 +69,11 @@ EXPECTED: dict[str, list[str]] = {
     'public."SourceVisit"': ["visitorId", "source", "rawSource", "landingPath", "referrerHost", "createdAt"],
     'public."AssistantMessageFeedback"': ["id", "isPositive", "comment", "messageId", "chatSessionId", "userId", "createdAt"],
     'public."LlmCallLog"': ["chatSessionId", "task", "model", "success", "latencyMs", "costUsd", "createdAt"],
-    'public."UnifiedChatFlowState"': ["chatSessionId", "currentFlow", "flightState", "createdAt", "updatedAt"],
+    # flightState, multiCityState, travelIntent: only `status`, `phase`, `tripType` (Funnel)
+    'public."UnifiedChatFlowState"': ["chatSessionId", "currentFlow", "flightState", "multiCityState", "travelIntent",
+                                      "createdAt", "updatedAt"],
+    # parameters: only `origin` and `destination` are tested for presence (Funnel journeys)
+    'public."ExtractedIntent"': ["chatSessionId", "intentType", "confidence", "parameters", "createdAt", "deletedAt"],
     'public."HotelCatalogueSyncRun"': ["status", "startedAt", "finishedAt"],
 }
 

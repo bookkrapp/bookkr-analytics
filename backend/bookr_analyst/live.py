@@ -33,6 +33,10 @@ class LiveUnavailable(RuntimeError):
     """The live database can't be used right now (not configured, every connection busy, or the connection lost)."""
 
 
+class SectionError(Exception):
+    """A reader's own reason for failing; section() shows its message as it is."""
+
+
 BUSY = "Bookkr's database is busy, try again in a moment"
 UNREACHABLE = "Couldn't reach Bookkr's database"
 
@@ -47,13 +51,27 @@ _pool: ConnectionPool | None = None
 _pool_lock = threading.Lock()
 
 
+def warm_up() -> None:
+    """Open the pool's connections and read the excluded accounts in the background, so the first page doesn't pay for
+    them (about a second each from India). Never raises: an unreachable production just leaves the pool to open on first use."""
+    def go():
+        try:
+            if settings.source_database_url:
+                _get_pool()
+                excluded_ids({})  # and the excluded accounts, which every page needs before its own reads
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+    threading.Thread(target=go, name="live-pool-warmup", daemon=True).start()
+
+
 def _get_pool() -> ConnectionPool:
     global _pool
     with _pool_lock:
         if _pool is None:
             if not settings.source_database_url:
                 raise LiveUnavailable("SOURCE_DATABASE_URL is not set")
-            _pool = ConnectionPool(settings.source_database_url, min_size=0, max_size=POOL_MAX, max_idle=120,
+            # No `check=`: it costs a round trip per request; transaction() retries a stale connection on its first statement.
+            _pool = ConnectionPool(settings.source_database_url, min_size=POOL_MAX, max_size=POOL_MAX, max_idle=600,
                                    timeout=10, kwargs={"cursor_factory": psycopg.ClientCursor},
                                    configure=db.configure, open=True)
         return _pool
@@ -113,7 +131,9 @@ def section(con, name: str, read: Callable[[], T], errors: dict[str, str]) -> T 
             raise
         con.execute("ROLLBACK TO SAVEPOINT live_section")
         sqlstate = getattr(e, "sqlstate", None)
-        if sqlstate in _NOT_READABLE:
+        if isinstance(e, SectionError):
+            errors[name] = str(e)
+        elif sqlstate in _NOT_READABLE:
             errors[name] = "Not readable yet: Bookkr's database is missing a table, column or permission this needs."
         elif isinstance(e, psycopg.errors.QueryCanceled):
             errors[name] = "Took too long to read (over 8 s)."
@@ -206,5 +226,12 @@ def excluded_ids(errors: dict[str, str]) -> list[str]:
     hit = _cache_get("excluded")
     if hit is not None:
         return hit["ids"]
-    with transaction() as con:
-        return excluded(con, errors)["ids"]
+    with _excluded_lock:  # pages that load several endpoints at once share one lookup instead of each opening one
+        hit = _cache_get("excluded")
+        if hit is not None:
+            return hit["ids"]
+        with transaction() as con:
+            return excluded(con, errors)["ids"]
+
+
+_excluded_lock = threading.Lock()

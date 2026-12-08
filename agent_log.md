@@ -125,3 +125,68 @@ Append-only. Newest at the bottom. See `CLAUDE.md`.
 **Notes:** Branch hide-old-pages; /simplify not run (usage limit)
 
 **Files:** `backend/bookr_analyst/home_api.py`, `backend/bookr_analyst/live.py`, `backend/tests/test_home_api.py`, `backend/tests/test_live.py`, `frontend/src/App.tsx`, `frontend/src/pages/Home.tsx`, `frontend/src/pages/SessionDetail.tsx`
+
+---
+
+## 2026-12-08 12:31 IST · `live-sections`
+
+**Summary:** Task 1 (live sections): live_page helper (range 400, compared windows in parallel, read/read_parallel, 20 s cache + 503), mask_email, Bookings API: /api/bookings numbers+daily, /api/bookings/list (status groups, 50 a page), /api/bookings/{flights|hotels}/{id} detail (legs, stay, payment, wallet, webhooks, masked user, also in chat); check_live allow-list
+
+**Notes:** Branch live-sections. 167 tests green, frontend build green. Readers run read-only against production (today, 30d, a confirmed flight, a confirmed hotel, a failed flight): no section errors. /simplify skill not run (no subagents in this task): manual simplification pass instead.
+
+**Files:** `backend/bookr_analyst/api.py`, `backend/bookr_analyst/bookings_api.py`, `backend/bookr_analyst/live_page.py`, `backend/bookr_analyst/masking.py`, `backend/bookr_analyst/readers/__init__.py`, `backend/bookr_analyst/readers/booking_detail.py`, `backend/bookr_analyst/readers/bookings.py`, `backend/scripts/check_live.py`, `backend/tests/test_bookings_api.py`
+## 2026-12-08 12:14 IST · `worktree-agent-a2475c37c992528d9`
+
+**Summary:** Task 7: laptop catch-up job (run_friction.py, install_friction_job.py, friction_schedule.json)
+## 2026-12-08 12:27 IST · `worktree-agent-acc6adc7010b607e7`
+
+**Summary:** Tech & AI issues frontend (TechAI.tsx, nav, redirects, merge UI)
+
+**Files:** _none in the working tree — already committed?_
+
+---
+
+## 2026-12-08 12:44 IST · `live-sections`
+
+**Summary:** Task 1 follow-up: UPI ids masked ([upi]); hotel ON_HOLD/CANCELLATION_PENDING pending and REFUNDED cancelled in the bookings list only; /api/bookings/list?user= (one account, range kept, exclusion not applied) and user.id in the booking detail; /api/bookings reads daily in the current window's transaction (2 connections); live_page.read lambda rename
+
+**Notes:** 216 tests green, frontend build green; endpoints re-run read-only against production via the local server (stopped).
+
+**Files:** `backend/bookr_analyst/bookings_api.py`, `backend/bookr_analyst/live_page.py`, `backend/bookr_analyst/masking.py`, `backend/bookr_analyst/readers/booking_detail.py`, `backend/bookr_analyst/readers/bookings.py`, `backend/tests/test_bookings_api.py`
+## 2026-12-08 12:38 IST · `worktree-agent-a2651f501b3ce2b73`
+
+**Summary:** Task 2: live chat view API (GET /api/chats/{id}) and Conversations list (GET /api/chats)
+
+**Files:** `backend/bookr_analyst/api.py`, `backend/bookr_analyst/chats_api.py`, `backend/bookr_analyst/readers/chat.py`, `backend/tests/test_chats_api.py`
+
+---
+
+## 2026-12-08 12:43 IST · `worktree-agent-a2651f501b3ce2b73`
+
+**Summary:** Task 2 fix round 1: card_summary for oversized cards (octet_length gate); warm live pool (min_size=POOL_MAX, max_idle=600, check) with startup warm-up
+
+**Files:** `backend/bookr_analyst/api.py`, `backend/bookr_analyst/live.py`, `backend/bookr_analyst/readers/chat.py`, `backend/tests/test_chats_api.py`, `backend/tests/test_live.py`
+
+---
+
+## 2026-12-08 12:51 IST · `live-sections`
+
+**Summary:** Task 4: Bookings tabs (bookings, payments, demand), booking detail drawer, chat page, Home tile links
+
+**Files:** _none in the working tree — already committed?_
+
+---
+
+## 2026-12-08 14:59 IST · `live-sections`
+
+**Summary:** frontend review fixes (paged lists, drawer, phone cards)
+
+**Files:** _none in the working tree — already committed?_
+
+---
+
+## 2026-12-08 18:29 IST · `live-sections`
+
+**Summary:** Live sections: Bookings (list, detail, chat, payments, demand), Users, Funnel, Groups, Support, Conversations (journey/product filters), Tech & AI (quality, services), menu of live pages only with old-page redirects; final review fixes (2 connections per endpoint, Home-only polling, all-time user bookings, masking keys); simplify cleanups
+
+**Files:** _none in the working tree — already committed?_

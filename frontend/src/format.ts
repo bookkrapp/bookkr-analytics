@@ -18,14 +18,14 @@ export function fmtINRShort(v: number) {
 export function fmtDateTime(s?: string | null) {
   if (!s) return "—";
   const d = new Date(s.replace(" ", "T"));
-  return d.toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+  return d.toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 /** A UTC timestamp from the server (e.g. "2026-11-19T20:45:38+00:00") shown in India time. */
 export function fmtIST(s?: string | null) {
   if (!s) return "—";
   const iso = /[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : s.replace(" ", "T") + "Z";
   return new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short",
-    hour: "2-digit", minute: "2-digit", hour12: false }) + " IST";
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) + " IST";
 }
 export function fmtDate(s?: string | null) {
   if (!s) return "—";
@@ -35,7 +35,7 @@ export function fmtDate(s?: string | null) {
 export function fmtTime(s?: string | null) {
   if (!s) return "";
   const d = new Date(s.replace(" ", "T"));
-  return d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  return d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
 }
 
 /** % change between current and previous; null when not comparable. */
@@ -46,3 +46,10 @@ export function delta(cur?: number | null, prev?: number | null): number | null 
 
 export const shortId = (id?: string | null) =>
   !id ? "—" : id.startsWith("guest_") ? `g·${id.slice(6, 12)}` : id.slice(0, 8);
+
+/** "14:32:05" in India time, from a UTC timestamp such as read_at. */
+export const fmtISTClock = (s?: string | null) =>
+  s ? new Date(s).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
+
+/** snake_case to words: "payment_failed" becomes "payment failed". */
+export const humanize = (s?: string | null) => (s ? s.replace(/_/g, " ").toLowerCase() : "—");
