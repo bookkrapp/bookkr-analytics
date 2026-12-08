@@ -284,13 +284,15 @@ export function Bars({ data, x, series, height = 240, stacked, fmt, xFmt, yFmt, 
   );
 }
 
-export function Table({ cols, rows, onRow, empty }: {
+export function Table({ cols, rows, onRow, empty, cards }: {
   cols: { key: string; label: string; num?: boolean; info?: string; render?: (r: any) => ReactNode }[];
   rows: any[]; onRow?: (r: any) => void; empty?: string;
+  /** At 800px and narrower, show each row as a stacked card (labels from the column headings). */
+  cards?: boolean;
 }) {
   if (!rows?.length) return <Empty text={empty} />;
   return (
-    <div className="table-wrap">
+    <div className={`table-wrap${cards ? " cards-mobile" : ""}`}>
       <div className="table-scroll">
       <table>
         <thead>
@@ -300,7 +302,7 @@ export function Table({ cols, rows, onRow, empty }: {
           {rows.map((r, i) => (
             <tr key={r.id ?? r.session_id ?? i} className={onRow ? "click" : ""} onClick={() => onRow?.(r)}>
               {cols.map((c) => (
-                <td key={c.key} className={c.num ? "num" : ""}>{c.render ? c.render(r) : r[c.key] ?? "—"}</td>
+                <td key={c.key} className={c.num ? "num" : ""} data-label={c.label}>{c.render ? c.render(r) : r[c.key] ?? "—"}</td>
               ))}
             </tr>
           ))}

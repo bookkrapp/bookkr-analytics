@@ -256,7 +256,7 @@ def test_excluded_ids_reads_once_then_uses_the_cache(monkeypatch):
     assert len(opened) == 1 and errors == {}
 
 
-def test_pool_is_created_warm_and_checked(monkeypatch):
+def test_pool_is_created_warm_without_a_per_checkout_check(monkeypatch):
     made = {}
 
     class FakePool:
@@ -270,7 +270,7 @@ def test_pool_is_created_warm_and_checked(monkeypatch):
     monkeypatch.setattr(live, "settings", types.SimpleNamespace(source_database_url="postgresql://x/y"))
     live._get_pool()
     assert made["min_size"] == live.POOL_MAX == made["max_size"] and made["max_idle"] == 600
-    assert made["timeout"] == 10 and made["check"] is FakePool.check_connection
+    assert made["timeout"] == 10 and "check" not in made
     monkeypatch.setattr(live, "_pool", None)
 
 

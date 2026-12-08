@@ -15,7 +15,7 @@ const day = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en
 function runTime(at: string) {
   const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(at) ? at : at.replace(" ", "T") + "Z");
   const date = d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: IST });
-  const time = d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: IST });
+  const time = d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: IST });
   return `${date} ${time}`;
 }
 
