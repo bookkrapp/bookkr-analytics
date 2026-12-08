@@ -27,9 +27,35 @@ BATCH = 30
 MAX_ATTEMPTS = 3
 SEV_W = {"high": 3, "medium": 2, "low": 1}
 CLOSED = ("fixed", "wont_fix", "not_issue")
-STATUSES = ("open", "in_progress", "fixed", "wont_fix", "not_issue")
-STATUS_LABEL = {"open": "Open", "in_progress": "Planned", "fixed": "Fixed", "wont_fix": "Won't fix", "not_issue": "Not an issue"}
+STATUSES = ("open", "todo", "in_progress", "fixed", "wont_fix", "not_issue")
+STATUS_LABEL = {"open": "Open", "todo": "To do", "in_progress": "In progress", "fixed": "Fixed", "wont_fix": "Won't fix",
+                "not_issue": "Not an issue"}
+BOARD = ("todo", "in_progress", "fixed")   # the Fix board's columns
+REMOVED_ISSUE = "AND NOT EXISTS (SELECT 1 FROM issues r WHERE r.id = i.issue_id AND r.removed_at IS NOT NULL)"
 GROUP_BUCKETS = {"technical": ("technical",), "ai": ("intent", "suggestion")}
+CLOSED_FOR_GOOD = ("wont_fix", "not_issue")   # the "Closed" view: set aside, not on the board
+
+
+def group_of(bucket: str | None) -> str:
+    return "technical" if bucket in GROUP_BUCKETS["technical"] else "ai"
+
+
+def ist_day(iso: str | None) -> str | None:
+    """The IST calendar day of a stored timestamp (UTC, or naive meaning UTC), as YYYY-MM-DD."""
+    if not iso:
+        return None
+    try:
+        t = datetime.fromisoformat(iso)
+    except ValueError:
+        return iso[:10]
+    if t.tzinfo is not None:
+        t = t.astimezone(timezone.utc).replace(tzinfo=None)
+    return (t + timedelta(minutes=int(settings.tz_offset_minutes))).date().isoformat()
+
+
+def is_regression(status: str | None, status_at: str | None, last_day: str | None) -> bool:
+    """A fixed issue seen on an IST day after the IST day it was marked fixed (last_day: when it was last seen)."""
+    return bool(status == "fixed" and status_at and last_day and last_day > ist_day(status_at))
 INTENT_LLM_OWNERS = {"unified_intent_extraction", "unified_chat_route", "hotel_intent_extraction",
                      "multi_city_intent", "multi_route_check", "soft_signals"}
 
@@ -376,7 +402,7 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
     pstart, pend = prev or (start - ((end - start) + timedelta(days=1)), start - timedelta(days=1))
     s, e, ps, pe = (x.isoformat() for x in (start, end, pstart, pend))
     jf, jp = journey_filter(journey)
-    jf += " " + group_filter(group)
+    jf += " " + group_filter(group) + " " + REMOVED_ISSUE      # a removed issue is in no view
     with conn() as c:
         cur = {r["id"]: dict(r) for r in c.execute(ISSUE_STATS.format(jf=jf), (s, e, *jp))}
         prev = {r["id"]: dict(r) for r in c.execute(ISSUE_STATS.format(jf=jf), (ps, pe, *jp))}
@@ -403,6 +429,9 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
         unassigned = c.execute(f"""SELECT count(*) FROM items i JOIN findings f ON f.id = i.finding_id
                                   WHERE i.source = 'llm' AND i.issue_id IS NULL AND i.verdict <> 'not_friction'
                                     AND f.day BETWEEN ? AND ? {jf}""", (s, e, *jp)).fetchone()[0]
+        registry = [dict(r) for r in c.execute("""
+            SELECT bucket, removed_at IS NOT NULL AS gone, status, count(*) AS n FROM issues
+            WHERE merged_into IS NULL GROUP BY 1, 2, 3""")]
     base = _baseline(start, end, journey)
     judged_chats = sum(r["sessions_scanned"] or 0 for r in runs if r["mode"] == "llm")   # every chat on judged days
     read_by_judge = sum(r["sessions_judged"] or 0 for r in runs if r["mode"] == "llm")   # had a signal, so the judge read it
@@ -416,7 +445,7 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
         if group and m["bucket"] not in GROUP_BUCKETS[group]:
             continue
         x = x or {"items": 0, "chats": 0, "users": 0, "sev": 0, "high": 0, "booked_chats": 0, "first_day": None, "last_day": None}
-        regression = m["status"] == "fixed" and m["status_at"] and x["last_day"] and x["last_day"] >= m["status_at"][:10]
+        regression = is_regression(m["status"], m["status_at"], x["last_day"])
         score = round(x["users"] * (x["sev"] or 0), 1)
         issues.append({
             "id": iid, "title": m["title"], "theme": m.get("theme") or "Other", "description": m["description"],
@@ -430,10 +459,11 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
             "avg_severity": round(x["sev"] or 0, 2), "booked_chats": x["booked_chats"],
             "prev_chats": (p or {}).get("chats", 0), "first_day": x["first_day"], "last_day": x["last_day"],
             "share_of_judged_pct": round(100 * x["chats"] / judged_chats, 1) if judged_chats else None,
-            "score": score, "regression": bool(regression),
+            "score": score, "regression": regression,
             "new_this_period": bool(m["created_at"][:10] >= s),
         })
-    active = sorted((i for i in issues if i["chats"] and (i["status"] == "open" or i["regression"])),
+    # a tab (group given) lists open issues only: a fixed issue seen again is back in To do on the Fix board instead
+    active = sorted((i for i in issues if i["chats"] and (i["status"] == "open" or (i["regression"] and not group))),
                     key=lambda i: (-i["score"], -i["chats"], i["id"]))
     for rank, i in enumerate(active, 1):
         i["rank"] = rank
@@ -443,6 +473,7 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
     gone = sorted((i for i in issues if not i["chats"] and i["prev_chats"] and i["status"] not in ("not_issue",)),
                   key=lambda i: -i["prev_chats"])
     closed = [i for i in issues if i["chats"] and i["status"] != "open" and not i["regression"]]
+    closed_issues = [i for i in issues if i["chats"] and i["status"] in CLOSED_FOR_GOOD]   # the Closed view
 
     by_bucket = {b: {"bucket": b, "label": TX.BUCKET_LABEL[b], "chats": 0, "issues": 0} for b in TX.BUCKETS}
     for i in active:
@@ -471,14 +502,19 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
         t[f"{r['source']}_chats"] = t.get(f"{r['source']}_chats", 0) + r["chats"]
     for k, t in tmap.items():
         t["prev_chats"] = prev_types.get(k, 0)
+    in_group = [r for r in registry if not group or r["bucket"] in GROUP_BUCKETS[group]]
+    counts = {"on_board": sum(r["n"] for r in in_group if not r["gone"] and r["status"] in BOARD),
+              "removed": sum(r["n"] for r in in_group if r["gone"]),
+              "closed": len(closed_issues)}
     return {
+        "counts": counts,
         "period": period or "range", "start": s, "end": e, "prev_start": ps, "prev_end": pe,
         "baseline": base, "judged_chats": judged_chats, "read_by_judge": read_by_judge,
         "coverage": {"days": len(runs), "judged_days": sum(r["mode"] == "llm" for r in runs),
                      "llm_days": sorted(r["day"] for r in runs if r["mode"] == "llm"),
                      "rules_only_days": sorted(r["day"] for r in runs if r["mode"] != "llm"),
                      "unassigned_items": unassigned},
-        "issues": active, "closed_but_seen": closed, "gone_quiet": gone[:15],
+        "issues": active, "closed_but_seen": closed, "closed_issues": closed_issues, "gone_quiet": gone[:15],
         "by_bucket": list(by_bucket.values()),
         "by_theme": sorted(themes.values(), key=lambda t: -t["score"]),
         "by_type": sorted(tmap.values(), key=lambda t: -t["chats"]),
@@ -542,7 +578,8 @@ def merge_issues(keep: int, drop: int) -> dict | None:
 # ---------------------------------------------------------------------------------------------------------------
 
 def _brief_input(rep: dict) -> dict:
-    # rep["issues"] is open + regressions; Planned/closed issues seen in the period are in rep["closed_but_seen"]
+    # rep["issues"] is open issues (plus fixed ones that came back, on the ungrouped report); issues on the board or
+    # closed that were seen in the period are in rep["closed_but_seen"]
     with conn() as c:
         def samples(iid):
             return [r[0][:260] for r in c.execute("""SELECT what_went_wrong FROM items WHERE issue_id = ? AND verdict <> 'not_friction'

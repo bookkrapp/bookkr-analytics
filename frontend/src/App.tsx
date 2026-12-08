@@ -19,6 +19,8 @@ import Quality from "./pages/Quality";
 import Tracker from "./pages/Tracker";
 import Home from "./pages/Home";
 import TechAI from "./pages/TechAI";
+import Board from "./pages/Board";
+import BoardRemoved from "./pages/BoardRemoved";
 import UsersLive from "./pages/UsersLive";
 import Bookings from "./pages/Bookings";
 import Chat from "./pages/Chat";
@@ -159,7 +161,7 @@ const isOldPath = (p: string) => NAV.some((s) => s.path !== "/friction" && (p ==
 const MENU_HIDDEN = new Set(["/ask", "/tracker", "/friction", "/quality", "/growth", "/users", "/overview", "/ops"]);
 const SUB_HIDDEN = new Set(["/ops/outcomes", "/overview/bookings", "/overview/demand", "/ops/payments", "/ops/support", "/ops/attention"]);
 /** Pages with their own period picker, or no period at all: the range bar at the top would do nothing there. */
-const noRangeBar = (p: string) => p.startsWith("/friction") || /^\/(conversations|chats)\/[^/]+/.test(p);
+const noRangeBar = (p: string) => p.startsWith("/friction") || p.startsWith("/board") || /^\/(conversations|chats)\/[^/]+/.test(p);
 
 type Auth = { state: "checking" | "login" | "app" | "error"; login: boolean };
 
@@ -269,6 +271,8 @@ function Shell({ login, onLogout }: { login: boolean; onLogout: () => void }) {
             <Route path="/chats/:id" element={<Chat />} />
             <Route path="/tech" element={<Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />} />
             <Route path="/tech/:sub" element={<TechAI />} />
+            <Route path="/board" element={<Board />} />
+            <Route path="/board/removed" element={<BoardRemoved />} />
             <Route path="/friction" element={<Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />} />
             <Route path="/conversion" element={<FunnelLive />} />
             {/* the synced-copy Funnel and its sub-pages became the live one */}

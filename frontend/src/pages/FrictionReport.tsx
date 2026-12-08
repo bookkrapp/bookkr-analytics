@@ -15,7 +15,7 @@ async function send(method: string, path: string, body?: any) {
 }
 
 export const STATUS_LABEL: Record<string, string> = {
-  open: "Open", in_progress: "Planned", fixed: "Fixed", wont_fix: "Won't fix", not_issue: "Not an issue",
+  open: "Open", todo: "To do", in_progress: "In progress", fixed: "Fixed", wont_fix: "Won't fix", not_issue: "Not an issue",
 };
 
 export function PriorityBadge({ p }: { p?: string }) {
@@ -23,7 +23,7 @@ export function PriorityBadge({ p }: { p?: string }) {
   return <span className={`prio ${p.toLowerCase()}`}>{p}</span>;
 }
 
-function Trend({ cur, prev, trend }: { cur: number; prev: number; trend?: string }) {
+export function Trend({ cur, prev, trend }: { cur: number; prev: number; trend?: string }) {
   if (trend === "new" || (!prev && cur)) return <span className="trend new">New</span>;
   const d = cur - prev;
   if (!d) return <span className="muted small">= {prev}</span>;
@@ -147,22 +147,27 @@ function TeamChip({ team }: { team?: string }) {
 
 const SEV = (s: number) => (s >= 2.5 ? ["High", "high"] : s >= 1.75 ? ["Medium", "medium"] : ["Low", "low"]);
 
+/** "● High" in the severity colour. */
+export function SevText({ s, suffix = "" }: { s: number; suffix?: string }) {
+  const [label, cls] = SEV(s);
+  return <span className={`sev-txt ${cls}`}>● {label}{suffix}</span>;
+}
+
 export function IssueCard({ r, onOpen }: { r: any; onOpen: () => void }) {
-  const [sev, cls] = SEV(r.avg_severity);
   return (
     <button className={`issue-card ${r.priority?.toLowerCase()}`} onClick={onOpen}>
       <div className="issue-card-top">
         <PriorityBadge p={r.priority} />
         <span className="issue-title">{r.title}</span>
         {r.regression && <span className="tag bad">Back after fix</span>}
-        {r.status === "in_progress" && <span className="tag">Planned</span>}
+        {r.status === "in_progress" && <span className="tag">In progress</span>}
         {r.status !== "open" && r.status !== "in_progress" && r.status_label && <span className="tag">{r.status_label}</span>}
       </div>
       <div className="issue-stats">
         <span title="Users who hit this issue">👥 <b>{fmtNum(r.users)}</b> users</span>
         <span title="Chats with this issue">💬 <b>{fmtNum(r.chats)}</b> chats</span>
         <span><Trend cur={r.chats} prev={r.prev_chats} trend={r.trend} /></span>
-        <span className={`sev-txt ${cls}`}>● {sev} severity</span>
+        <SevText s={r.avg_severity} suffix=" severity" />
         {r.booked_chats > 0 && <span title="Chats that still booked">✅ {r.booked_chats} still booked</span>}
       </div>
       <div className="issue-meta">
@@ -179,14 +184,14 @@ function IssueTable({ rows, nav }: { rows: any[]; nav: (p: string) => void }) {
       { key: "priority", label: "", render: (r) => <PriorityBadge p={r.priority} /> },
       { key: "title", label: "Issue", render: (r) => (
         <div className="issue-cell">
-          <div className="strong">{r.title}{r.regression && <span className="tag bad">Back after fix</span>}{r.status === "in_progress" && <span className="tag">Planned</span>}</div>
+          <div className="strong">{r.title}{r.regression && <span className="tag bad">Back after fix</span>}{r.status === "in_progress" && <span className="tag">In progress</span>}</div>
           <div className="muted small">{r.theme} · {r.owner_label}</div>
         </div>) },
       { key: "users", label: "Users", num: true, info: "f_issue_users" },
       { key: "chats", label: "Chats", num: true },
       { key: "trend", label: "vs previous", render: (r) => <Trend cur={r.chats} prev={r.prev_chats} trend={r.trend} /> },
       { key: "avg_severity", label: "Severity", info: "f_issue_severity",
-        render: (r) => { const [s, c] = SEV(r.avg_severity); return <span className={`sev-txt ${c}`}>● {s}</span>; } },
+        render: (r) => <SevText s={r.avg_severity} /> },
       { key: "bucket", label: "Bucket", render: (r) => <BucketPill b={r.bucket} /> },
       { key: "fix_lane", label: "Fix goes to", render: (r) => <LanePill lane={r.fix_lane} /> },
     ]} />

@@ -16,12 +16,13 @@ export const BUCKET_SHORT: Record<string, string> = {
 };
 
 export const TYPE_BUCKET: Record<string, Bucket | null> = {
-  repeated_info: "intent", misunderstood_intent: "intent", missed_info: "intent", wrong_flow: "intent",
+  repeated_info: "intent", misunderstood_intent: "intent", missed_info: "intent",
   wrong_search: "intent", unnecessary_question: "intent", slow_progress: "intent",
   poor_ranking: "suggestion", poor_plan: "suggestion", poor_answer: "suggestion", irrelevant_chips: "suggestion",
   poor_options: "suggestion", product_gap: "suggestion",
   provider_failure: "technical", llm_call_failure: "technical", payment_booking_failure: "technical",
-  latency: "technical", client_delivery: "technical", app_error: "technical",
+  latency: "technical", client_delivery: "technical", app_error: "technical", wrong_flow: "technical",
+  wrong_error_message: "technical",
   user_frustration: null, other: null,
 };
 
@@ -30,6 +31,7 @@ export const TYPE_LABEL: Record<string, string> = {
   misunderstood_intent: "Misunderstood intent",
   missed_info: "Missed info",
   wrong_flow: "Wrong flow",
+  wrong_error_message: "Wrong error message",
   wrong_search: "Wrong search",
   unnecessary_question: "Unnecessary question",
   slow_progress: "Slow progress",

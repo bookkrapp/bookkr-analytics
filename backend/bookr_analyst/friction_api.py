@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import traceback
@@ -15,6 +16,7 @@ from .config import settings
 from .db import connect, rows
 from .friction import judge as J
 from .friction import runner
+from .friction import board as BD
 from .friction import issues as IS
 from .friction import taxonomy as TX
 from .friction.export import GROUPS, build_example, dataset_items, finetune_candidates, write_export
@@ -26,8 +28,12 @@ router = APIRouter(prefix="/api/friction")
 OFF = int(settings.tz_offset_minutes)
 
 
+def now_ist() -> datetime:
+    return datetime.now(timezone.utc) + timedelta(minutes=OFF)
+
+
 def today_ist() -> date:
-    return (datetime.now(timezone.utc) + timedelta(minutes=OFF)).date()
+    return now_ist().date()
 
 
 @router.get("/status")
@@ -392,7 +398,7 @@ def _range_report(range_: str | None, frm: str | None, to: str | None, journey: 
     rep["group"] = group
     rep["closed"] = closed
     if closed:
-        rep["issues"] = rep["closed_but_seen"]
+        rep["issues"] = rep["closed_issues"]
     return rep
 
 
@@ -470,6 +476,67 @@ def group_issues():
     if not J.llm_enabled():
         raise HTTPException(400, "LLM is not configured")
     return {"started": IS.assign_in_background(), **IS.state()}
+
+
+def _ids(raw) -> list[int]:
+    if not isinstance(raw, list) or not raw or len(raw) > 500 or not all(isinstance(i, int) and not isinstance(i, bool) for i in raw):
+        raise HTTPException(400, "ids must be a non-empty list of issue ids")
+    return list(dict.fromkeys(raw))
+
+
+def _by(body: dict) -> str | None:
+    # auth.py keeps no admin identity per request, so the name the UI sends is what we record
+    return str(body.get("by") or "").strip()[:80] or None
+
+
+@router.post("/issues/status")
+def set_issues_status(body: dict = Body(default={})):
+    try:
+        return {"changed": BD.set_status(_ids(body.get("ids")), str(body.get("status") or ""), _by(body))}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.post("/issues/remove")
+def remove_issues(body: dict = Body(default={})):
+    return {"changed": BD.remove(_ids(body.get("ids")), _by(body))}
+
+
+@router.post("/issues/restore")
+def restore_issues(body: dict = Body(default={})):
+    return {"changed": BD.restore(_ids(body.get("ids")))}
+
+
+@router.get("/board")
+def fix_board(group: str | None = None):
+    try:
+        return BD.board(group or None, today_ist())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.get("/removed")
+def removed_issues(group: str | None = None):
+    try:
+        return BD.removed(group or None, today_ist())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.get("/agent-brief")
+def agent_brief(ids: str = ""):
+    parts = [p.strip() for p in ids.split(",")]
+    if not ids.strip() or not all(re.fullmatch(r"[0-9]{1,9}", p) for p in parts):
+        raise HTTPException(400, "ids must be a comma-separated list of issue ids")
+    wanted = list(dict.fromkeys(int(p) for p in parts))
+    if len(wanted) > BD.MAX_BRIEF_IDS:
+        raise HTTPException(400, f"at most {BD.MAX_BRIEF_IDS} issues per brief")
+    text, found = BD.agent_brief(wanted, today_ist())
+    if not found:
+        raise HTTPException(404, "no such issues")
+    stamp = now_ist().strftime("%Y%m%d-%H%M")
+    return Response(text, media_type="text/markdown; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="bookkr-issues-{stamp}.md"'})
 
 
 @router.get("/issues/{iid}")
@@ -564,7 +631,7 @@ def start_daily_scheduler(sync_fn):
     def loop():
         last = None
         while True:
-            now = datetime.now(timezone.utc) + timedelta(minutes=OFF)
+            now = now_ist()
             if (now.hour, now.minute) >= (hh, mm) and last != now.date():
                 last = now.date()
                 day = now.date() - timedelta(days=1)

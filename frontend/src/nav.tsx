@@ -94,6 +94,7 @@ export const NAV_NEW: Section[] = [
       { key: "services", label: "Services", icon: "🩺", question: "Are Bookkr's services up right now?", applies: {} },
     ],
   },
+  { path: "/board", label: "Fix board", icon: "🗂️", subs: [] },
 ];
 
 export const section = (path: string) => [...NAV_NEW, ...NAV].find((s) => s.path === path)!;

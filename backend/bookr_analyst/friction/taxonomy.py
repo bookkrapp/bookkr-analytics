@@ -11,8 +11,8 @@ Only LLM-owned items reach the RAG / fine-tune files. Everything else goes to th
 from __future__ import annotations
 
 BUCKETS = {
-    "technical": "The system broke: a provider, LLM call, payment or booking step failed, a reply was very slow, or the app didn't show it.",
-    "intent": "Bookkr misread the user: a value was captured wrong or dropped, the turn went to the wrong flow, or the user had to repeat or correct themselves.",
+    "technical": "The system broke: a provider, LLM call, payment or booking step failed, a reply was very slow, the app didn't show it, the turn went to the wrong flow, or the user saw a wrong or misleading error/status message.",
+    "intent": "Bookkr misread the user: a value was captured wrong or dropped, or the user had to repeat or correct themselves.",
     "suggestion": "Bookkr understood, but what it offered was poor: ranking, trip plans, answers, reply chips, airport or date options, or something Bookkr can't do yet.",
 }
 BUCKET_LABEL = {"technical": "Technical", "intent": "Intent", "suggestion": "Agent suggestion"}
@@ -23,7 +23,6 @@ TYPES: dict[str, tuple[str | None, str]] = {
     "repeated_info": ("intent", "User had to repeat information they had already given clearly (the extractor missed or dropped it)."),
     "misunderstood_intent": ("intent", "A wrong value or wrong intent was captured (city, date, party, trip type) and the user had to correct it."),
     "missed_info": ("intent", "Information or a preference the user gave was ignored or dropped, without the user repeating it yet."),
-    "wrong_flow": ("intent", "The turn was sent to the wrong flow (e.g. a cab question handled as a hotel search, a plan edit treated as a new plan)."),
     "wrong_search": ("intent", "A search ran with parameters that don't match what the user asked for."),
     "unnecessary_question": ("intent", "Asked for something that is NOT a mandatory field and was not needed, or was already known."),
     "slow_progress": ("intent", "Too many turns to reach a search because of how the assistant handled the conversation (not because the user was undecided)."),
@@ -41,6 +40,8 @@ TYPES: dict[str, tuple[str | None, str]] = {
     "latency": ("technical", "The user waited too long for a reply."),
     "client_delivery": ("technical", "The reply or card never reached the app, or an older app build couldn't draw it."),
     "app_error": ("technical", "'Something went wrong', a crash or another backend error."),
+    "wrong_flow": ("technical", "The turn was sent to the wrong flow (e.g. a cab question handled as a hotel search, a plan edit treated as a new plan)."),
+    "wrong_error_message": ("technical", "The user saw an error or status message that was wrong, misleading, or didn't match what actually happened."),
     # cross-bucket
     "user_frustration": (None, "User expressed frustration or gave a thumbs-down. Pick the bucket from what caused it."),
     "other": (None, "Any other friction. Pick the bucket from what caused it."),
@@ -167,6 +168,7 @@ DEFAULT_OWNER = {
     "latency": "backend",
     "client_delivery": "realtime_client",
     "app_error": "backend",
+    "wrong_error_message": "backend",
     "user_frustration": "unknown",
     "other": "unknown",
 }

@@ -100,8 +100,8 @@ export const G: Record<string, string> = {
 
   // Friction Finder: buckets and routing (rule R8)
   f_bucket: "What the user ran into. Technical: the system broke. Intent: Bookkr misread the user. Agent suggestion: Bookkr understood, but what it offered was poor. Click a bucket to filter the queue.",
-  f_bucket_technical: "A provider, LLM call, payment, fare or booking step failed, a reply was very slow, or the app didn't show it. Always goes to the engineering list.",
-  f_bucket_intent: "A value was captured wrong or dropped, the turn went to the wrong flow, a search ran with values the user didn't give, or the user had to repeat or correct themselves.",
+  f_bucket_technical: "A provider, LLM call, payment, fare or booking step failed, a reply was very slow, the app didn't show it, the turn went to the wrong flow, or an error message was wrong or misleading. Always goes to the engineering list.",
+  f_bucket_intent: "A value was captured wrong or dropped, a search ran with values the user didn't give, or the user had to repeat or correct themselves.",
   f_bucket_suggestion: "Results ranked against a stated preference, an unrealistic plan, a wrong answer, irrelevant chips, odd airport or date options, or a request Bookkr can't serve yet.",
   f_owner: "The component that made the FIRST wrong decision: an LLM task (data can fix it), a fixed rule or a service (code fixes it), or product. Compare what the user said, the extracted intent and the search that ran.",
   f_lane: "Where the fix goes, from the bucket and owner. Engineering: technical, fixed rule or service. Prompt change: an LLM owns it and the lesson must always hold. RAG example: other LLM-owned items. Fine-tune queue: the fine-tuned intent model served that turn, or the miss is structural. Product, or Needs triage when the owner is unclear.",
@@ -128,6 +128,6 @@ export const G: Record<string, string> = {
   f_closed_seen: "Issues marked Fixed, Won't fix or Not an issue that still show up. Fixed issues seen after their fix date also return to the main list as “Back after fix”.",
   f_rag_pack: "An automatic training file for the intent prompts (extractor, router, hotel, trip plans, multi-route). One rule per issue plus its 2–3 clearest examples (user message, the wrong reading, the correct reading). No review needed: it uses judged items with confidence ≥ 0.7, and items a reviewer agreed with come first. Items marked “Not friction” and issues marked “Not an issue” are left out.",
   f_issue_lesson: "A general instruction to add to the owning prompt. Only issues an LLM task owns get one; code and service issues get a recommended fix instead.",
-  f_issue_status: "Track the fix. Fixed issues drop off the priority list; if the issue shows up again after the fix date, it comes back marked “Back after fix”. Not an issue also removes its examples from the RAG pack.",
+  f_issue_status: "Track the fix. Fixed issues leave the open lists; if the issue shows up again after the fix date, it moves to the Fix board's To do, marked “Back after fix”. Not an issue also removes its examples from the RAG pack.",
   f_issue_chats: "Every chat grouped into this issue, newest first. Open a chat to see the full conversation and review it.",
 };

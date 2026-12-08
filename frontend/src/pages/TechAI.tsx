@@ -1,15 +1,16 @@
 // Tech & AI issues: the ranked friction issues for the range at the top, one tab per owner group.
 // Reads the laptop-run analysis in the shared `friction` data (GET /api/friction/report?range|from|to&group=).
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { apiFetch, isFor, useApi } from "../api";
+import { isFor, useApi } from "../api";
 import { Bars, Broken, BrokenKpi, Card, Empty, ErrorBox, KpiC, Loading, Table } from "../components";
 import { useFilters } from "../filters";
 import { fmtIST, fmtNum } from "../format";
 import { Services } from "./Quality";
 import { useSub, PageHeader, type Sub } from "../nav";
 import { Dataset } from "./Friction";
-import { Brief, IssueCard, RagPack } from "./FrictionReport";
+import { RagPack } from "./FrictionReport";
+import { BriefLink, IssueRows, SelectionBar, useIssueActions, useSelection } from "./IssueRows";
 
 const IST = "Asia/Kolkata";
 const day = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
@@ -21,98 +22,92 @@ function runTime(at: string) {
   return `${date} ${time}`;
 }
 
-export function coverageLine(rep: any) {
+function coverageLine(rep: any) {
   const c = rep.coverage;
   if (!c) return null;
   const run = rep.last_run?.at ? ` · Last run ${runTime(rep.last_run.at)}` : "";
   if (!c.analysed) return `0 of ${c.days} days analysed — run the laptop job${run}`;
-  const missing = c.missing?.length ? ` · not yet: ${c.missing.map(day).join(", ")}` : "";
+  const n = c.missing?.length ?? 0;   // a long list of dates is noise: name them only when there are a few
+  const missing = !n ? "" : n <= 3 ? ` · not yet: ${c.missing.map(day).join(", ")}` : ` · ${n} days not analysed yet`;
   return `${c.analysed} of ${c.days} days analysed${missing}${run}`;
-}
-
-/** Issues grouped by category (theme), keeping the server's rank order inside each group. */
-function Issues({ rows }: { rows: any[] }) {
-  const nav = useNavigate();
-  const groups = new Map<string, any[]>();
-  rows.forEach((r) => groups.set(r.theme ?? "Other", [...(groups.get(r.theme ?? "Other") ?? []), r]));
-  const ordered = [...groups.entries()].sort((a, b) => Math.min(...a[1].map((r) => r.rank ?? 1e9)) - Math.min(...b[1].map((r) => r.rank ?? 1e9)));
-  return (
-    <>
-      {ordered.map(([theme, list]) => (
-        <section key={theme} className="prio-section">
-          <h3>{theme} <span className="muted small">{list.length} {list.length === 1 ? "issue" : "issues"}</span></h3>
-          <div className="issue-cards">
-            {list.map((r) => <IssueCard key={r.id} r={r} onOpen={() => nav(`/friction/issue/${r.id}`)} />)}
-          </div>
-        </section>
-      ))}
-    </>
-  );
-}
-
-/** Tech action items: the existing investigation export, technical bucket only. */
-function TechExport() {
-  const [busy, setBusy] = useState(false);
-  const [made, setMade] = useState<any>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const build = async () => {
-    setBusy(true); setErr(null);
-    try {
-      const res = await apiFetch("/api/friction/investigation", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ buckets: ["technical"], include_closed: false }) });
-      const d = await res.json();
-      if (!res.ok) throw new Error(d.detail ?? res.statusText);
-      setMade(d);
-    } catch (e: any) { setErr(e.message); }
-    setBusy(false);
-  };
-  return (
-    <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-      <button className="btn primary" disabled={busy} onClick={build}>{busy ? "Building…" : "Tech action items"}</button>
-      <span className="muted small">An investigation brief and friction log of the technical issues, for the Claude with the Bookkr code.</span>
-      {err && <span className="down small">{err}</span>}
-      {made && <span className="small">Built {made.issues} issues:{" "}
-        <a href={`/api/friction/exports/${made.brief}`}>Investigation brief</a> · <a href={`/api/friction/exports/${made.log}`}>Friction log</a></span>}
-    </div>
-  );
 }
 
 function FrictionTab({ sub }: { sub: Sub }) {
   const group = sub.key === "ai" ? "ai" : "technical";
   const [closed, setClosed] = useState(false);
-  const { rangeParams } = useFilters();
+  const sel = useSelection();
+  const { bumpRefresh, rangeParams } = useFilters();
+  const act = useIssueActions();
   const { data: rep, error, loading, fresh } = useApi("/api/friction/report", { group, closed: closed ? 1 : 0 });
+  // After an action the list refetches. Until fresh data lands (or it fails, or the range changes), keep showing the last
+  // report instead of blanking the tab to "Loading", without the rows that were acted on.
+  const [pending, setPending] = useState<Set<number> | null>(null);
+  const rangeKey = JSON.stringify(rangeParams());
+  const lastRange = useRef(rangeKey);
+  useEffect(() => {
+    if (fresh || error || lastRange.current !== rangeKey) { lastRange.current = rangeKey; setPending(null); }
+  }, [fresh, error, rangeKey]);
   const header = <PageHeader path="/tech" sub={sub} />;
   if (error && !rep) return <>{header}<ErrorBox error={error} /></>;
   // useApi keeps the last report while another range loads: never show it under the new range
-  if (!rep || !fresh || rep.group !== group || !!rep.closed !== closed) return <>{header}{loading || !error ? <Loading /> : <ErrorBox error={error!} />}</>;
-  const rows: any[] = rep.issues ?? [];
+  if (!rep || !(fresh || pending) || rep.group !== group || !!rep.closed !== closed) return <>{header}{loading || !error ? <Loading /> : <ErrorBox error={error!} />}</>;
+  const rows: any[] = (rep.issues ?? []).filter((r: any) => !pending?.has(r.id));
   const line = coverageLine(rep);
+  const c = rep.counts ?? {};
+  const ids = sel.ids;
+  // success: a single-card action (`only`) drops just that id from the selection, a bulk action clears it; failure keeps it (the bar shows the error)
+  const run = async (p: Promise<boolean>, only?: number[]) => {
+    if (!(await p)) return;
+    if (only) sel.drop(only); else sel.clear();
+    setPending((h) => new Set([...(h ?? []), ...(only ?? ids)]));
+    bumpRefresh();
+  };
+  const list = (items: any[]) => <IssueRows rows={items} selected={sel.selected} onToggle={sel.toggle} busy={act.busy} onAdd={closed ? undefined : (id) => run(act.setStatus([id], "todo"), [id])} />;
   return (
-    <>
+    <div className={sel.selected.size ? "has-sel" : undefined}>
       {header}
       {line && <div className="muted small" style={{ margin: "8px 0" }}>{line}</div>}
-      {rep.brief ? <Brief rep={rep} /> : rangeParams().range === "month" && (
-        <div className="muted small" style={{ marginBottom: 10 }}>The month's brief is written on its last day.</div>
-      )}
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center", margin: "12px 0" }}>
-        <label className="toggle small"><input type="checkbox" checked={closed} onChange={(e) => setClosed(e.target.checked)} />
-          Show closed (Planned, Fixed, Won't fix, Not an issue)</label>
-        {group === "technical" && <TechExport />}
-      </div>
-      {rows.length ? <Issues rows={rows} /> : <Empty text={closed ? "No closed issues in this range." : "No open issues in this range."} />}
-      <div className="muted small" style={{ marginTop: 12 }}>
-        More from the Friction Finder (its own period picker):{" "}
-        <Link to="/friction/patterns">Patterns</Link> · <Link to="/friction/queue">Review queue</Link> · <Link to="/friction/rules">Rules</Link>
+      {!sel.selected.size && act.error && <div className="down small" style={{ marginBottom: 8 }}>{act.error}</div>}
+      {closed ? (
+        <>
+          <div className="small" style={{ margin: "10px 0" }}><button className="link-btn" onClick={() => { setClosed(false); sel.clear(); }}>← Back to open issues</button>
+            <span className="muted"> · Closed (Won't fix, Not an issue)</span></div>
+          {rows.length ? list(rows) : <Empty text="No closed issues in this range." />}
+        </>
+      ) : rows.length ? (
+        <>
+          <h3 style={{ margin: "12px 0 8px" }}>Top 5</h3>
+          {list(rows.slice(0, 5))}
+          {rows.length > 5 && (
+            <details style={{ marginTop: 14 }}>
+              <summary className="strong">More open issues ({rows.length - 5})</summary>
+              <div style={{ marginTop: 8 }}>{list(rows.slice(5))}</div>
+            </details>
+          )}
+        </>
+      ) : <Empty text="No open issues in this range." />}
+      <div className="muted small" style={{ marginTop: 14 }}>
+        <Link to="/board">On the board {fmtNum(c.on_board ?? 0)}</Link> · <Link to={`/board/removed?group=${group}`}>Removed {fmtNum(c.removed ?? 0)}</Link> ·{" "}
+        <button className="link-btn" onClick={() => { setClosed(true); sel.clear(); }}>Closed (Won't fix, Not an issue) {fmtNum(c.closed ?? 0)}</button>
+        {" "}· Friction tools: <Link to="/friction/patterns">Patterns</Link> · <Link to="/friction/queue">Review queue</Link> · <Link to="/friction/rules">Rules</Link>
       </div>
       {group === "ai" && (
-        <Card title="AI action items">
-          <div className="small muted" style={{ marginBottom: 8 }}>Examples and rules for the prompts: the intent RAG pack, plus the dataset files for response quality and fine-tuning.</div>
+        <details style={{ marginTop: 14 }}>
+          <summary className="strong">Training data for prompts</summary>
+          <div className="small muted" style={{ margin: "8px 0" }}>Examples and rules for the prompts: the intent RAG pack, plus the dataset files for response quality and fine-tuning.</div>
           <RagPack />
           <details style={{ marginTop: 12 }}><summary>Dataset files (prompts, fine-tuning, engineering)</summary><Dataset /></details>
-        </Card>
+        </details>
       )}
-    </>
+      {sel.selected.size > 0 && (
+        <SelectionBar count={sel.selected.size} error={act.error} onClear={sel.clear}
+          actions={<>
+            {!closed && <button className="btn primary" disabled={act.busy} onClick={() => run(act.setStatus(ids, "todo"))}>Add to board</button>}
+            <BriefLink ids={ids} />
+            <button className="btn" disabled={act.busy} onClick={() => run(act.remove(ids))}>Remove</button>
+          </>} />
+      )}
+    </div>
   );
 }
 
@@ -194,5 +189,5 @@ export default function TechAI() {
   const sub = useSub("/tech");
   if (sub.key === "quality") return <QualityTab header={<PageHeader path="/tech" sub={sub} />} />;
   if (sub.key === "services") return <><PageHeader path="/tech" sub={sub} /><Services /></>;
-  return <FrictionTab sub={sub} />;
+  return <FrictionTab key={sub.key} sub={sub} />;
 }
