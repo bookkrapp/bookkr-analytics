@@ -182,3 +182,11 @@ Append-only. Newest at the bottom. See `CLAUDE.md`.
 **Summary:** frontend review fixes (paged lists, drawer, phone cards)
 
 **Files:** _none in the working tree — already committed?_
+
+---
+
+## 2026-12-08 18:29 IST · `live-sections`
+
+**Summary:** Live sections: Bookings (list, detail, chat, payments, demand), Users, Funnel, Groups, Support, Conversations (journey/product filters), Tech & AI (quality, services), menu of live pages only with old-page redirects; final review fixes (2 connections per endpoint, Home-only polling, all-time user bookings, masking keys); simplify cleanups
+
+**Files:** _none in the working tree — already committed?_
