@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { apiFetch, clearApiCache, getJSON } from "./api";
 import { PRESETS, useFilters } from "./filters";
@@ -129,6 +129,23 @@ function FrictionOrReview() {
   return <Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />;
 }
 
+/** Old synced-copy pages and the live page that replaced each. Not listed (Ops › Outcomes, Quality › Operations): the
+ * old page still opens, from its address only. */
+const LIVE_FOR: Record<string, string> = {
+  "/overview/summary": "/home", "/overview/bookings": "/bookings/bookings", "/overview/demand": "/bookings/demand",
+  "/ops/attention": "/home", "/ops/payments": "/bookings/payments", "/ops/support": "/support",
+  "/growth/signups": "/people/signups", "/growth/sources": "/people/signups", "/growth/wallet": "/people/wallet",
+  "/users/activity": "/people/activity", "/users/retention": "/people/activity", "/users/behaviour": "/people/activity",
+  "/quality/ratings": "/tech/quality", "/quality/errors": "/tech/quality",
+};
+
+function OldOrLive({ section, page }: { section: string; page: ReactElement }) {
+  const { sub } = useParams();
+  const loc = useLocation();
+  const live = LIVE_FOR[`${section}/${sub}`];
+  return live ? <Navigate to={{ pathname: live, search: loc.search }} replace /> : page;
+}
+
 /** The old /conversations/:id address is the live chat page now. */
 function ToChat() {
   const { id } = useParams();
@@ -139,7 +156,7 @@ function ToChat() {
 /** Paths of the old pages, which read the synced copy (Refresh data belongs to them only). */
 const isOldPath = (p: string) => NAV.some((s) => s.path !== "/friction" && (p === s.path || p.startsWith(s.path + "/")));
 /** Not shown in the menu: unused (spec §14). Their addresses still open. */
-const MENU_HIDDEN = new Set(["/ask", "/tracker", "/friction", "/quality", "/growth", "/users"]);
+const MENU_HIDDEN = new Set(["/ask", "/tracker", "/friction", "/quality", "/growth", "/users", "/overview", "/ops"]);
 const SUB_HIDDEN = new Set(["/ops/outcomes", "/overview/bookings", "/overview/demand", "/ops/payments", "/ops/support", "/ops/attention"]);
 /** Pages with their own period picker, or no period at all: the range bar at the top would do nothing there. */
 const noRangeBar = (p: string) => p.startsWith("/friction") || /^\/(conversations|chats)\/[^/]+/.test(p);
@@ -209,7 +226,7 @@ function Shell({ login, onLogout }: { login: boolean; onLogout: () => void }) {
               </div>
             );
           })}
-          <div className="section">From the synced copy</div>
+          {NAV.some((s) => !MENU_HIDDEN.has(s.path)) && <div className="section">From the synced copy</div>}
           {NAV.filter((s) => !MENU_HIDDEN.has(s.path)).map((s) => {
             const open = loc.pathname === s.path || loc.pathname.startsWith(s.path + "/");
             return (
@@ -261,11 +278,11 @@ function Shell({ login, onLogout }: { login: boolean; onLogout: () => void }) {
             {NAV.filter((s) => s.subs.length && s.path !== "/friction").map((s) => (
               <Route key={s.path} path={s.path} element={<FirstSub path={s.path} />} />
             ))}
-            <Route path="/overview/:sub" element={<Overview />} />
-            <Route path="/ops/:sub" element={<Ops />} />
-            <Route path="/users/:sub" element={<Users />} />
-            <Route path="/growth/:sub" element={<Growth />} />
-            <Route path="/quality/:sub" element={<Quality />} />
+            <Route path="/overview/:sub" element={<OldOrLive section="/overview" page={<Overview />} />} />
+            <Route path="/ops/:sub" element={<OldOrLive section="/ops" page={<Ops />} />} />
+            <Route path="/users/:sub" element={<OldOrLive section="/users" page={<Users />} />} />
+            <Route path="/growth/:sub" element={<OldOrLive section="/growth" page={<Growth />} />} />
+            <Route path="/quality/:sub" element={<OldOrLive section="/quality" page={<Quality />} />} />
             <Route path="/tracker" element={<Tracker />} />
             <Route path="/support" element={<SupportLive />} />
             <Route path="/groups-live" element={<Groups />} />
