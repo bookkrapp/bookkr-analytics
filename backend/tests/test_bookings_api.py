@@ -467,3 +467,197 @@ def test_daily_bookings_rows_and_gbv():
         {"day": "2026-12-07", "flights": 3, "hotels": 1, "flights_gbv": 15000.56, "hotels_gbv": 7000.0}]
     sql = con.sent[0][0]
     assert "generate_series" in sql and "currency = 'INR'" in sql and "amount / 100.0" in sql
+
+
+# ---- Payments and Demand (spec §5.3, §5.4) ----
+
+from bookr_analyst.readers import demand, payments_range  # noqa: E402
+
+
+def pay_numbers(attempts, succeeded):
+    return {"attempts": attempts, "succeeded": succeeded, "failed": attempts - succeeded, "pending": 0,
+            "success_pct": round(succeeded / attempts * 100, 1),
+            "by_method": {"upi": {"attempts": attempts, "succeeded": succeeded}, "card": {"attempts": 0, "succeeded": 0}}}
+
+
+@pytest.fixture
+def penv(env, monkeypatch):
+    s = env
+    monkeypatch.setattr(bookings_api, "read_payment_numbers", s.make("pay_numbers", lambda a: pay_numbers(
+        8 if a[0] in PREV_STARTS else 10, 6 if a[0] in PREV_STARTS else 9)))
+    monkeypatch.setattr(bookings_api, "read_payment_reasons", s.make("reasons", lambda a: [{"label": "Declined", "count": 2}]))
+    monkeypatch.setattr(bookings_api, "read_refunds", s.make("refunds", lambda a: {"count": 1, "inr": 500.0, "by_status": {"PROCESSED": 1}}))
+    monkeypatch.setattr(bookings_api, "read_daily_payments", s.make("pay_daily", lambda a: [{"day": "2026-12-06", "attempts": 3, "succeeded": 2}]))
+    monkeypatch.setattr(bookings_api, "read_payment_list", s.make("pay_list", lambda a: {"rows": [{"booking_id": "fb1"}], "total": 61}))
+    monkeypatch.setattr(bookings_api, "read_demand_numbers", s.make("demand_numbers", lambda a: {
+        "flight_searches": 40 if a[0] in PREV_STARTS else 100, "hotel_searches": 10,
+        "flights_per_100": 2.5, "hotels_per_100": None}))
+    for name, fn in (("routes_searched", "read_routes_searched"), ("routes_booked", "read_routes_booked"),
+                     ("airlines_booked", "read_airlines_booked"), ("cities_searched", "read_cities_searched"),
+                     ("hotels_booked", "read_hotels_booked")):
+        monkeypatch.setattr(bookings_api, fn, s.make(name, lambda a, name=name: [{"label": name, "n": 3}]))
+    return s
+
+
+def test_payments_compares_windows(penv):
+    body = penv.client.get("/api/bookings/payments?range=7d").json()
+    assert body["numbers"]["attempts"] == {"value": 10, "prev": 8, "change": "+25%"}
+    assert body["numbers"]["by_method"]["upi"]["attempts"]["value"] == 10
+    assert body["reasons"] == [{"label": "Declined", "count": 2}] and body["refunds"]["count"] == 1
+    assert body["daily"] == [{"day": "2026-12-06", "attempts": 3, "succeeded": 2}]
+    assert penv.calls["pay_numbers"] == [(R7.start, R7.end, ["u1"]), (R7.prev_start, R7.prev_end, ["u1"])]
+    assert penv.calls["reasons"] == [(R7.start, R7.end, ["u1"])]
+    assert body["errors"] == {} and body["range"]["preset"] == "7d"
+
+
+def test_payments_no_daily_for_one_day(penv):
+    assert penv.client.get("/api/bookings/payments?range=today").json()["daily"] is None
+    assert "pay_daily" not in penv.calls
+
+
+def test_payments_failed_section_blanks_only_itself(penv):
+    penv.fail.add("reasons")
+    body = penv.client.get("/api/bookings/payments?range=7d").json()
+    assert body["reasons"] is None and body["errors"]["reasons"].startswith("Not readable yet")
+    assert body["numbers"] is not None and body["refunds"] is not None
+    penv.fail.clear()
+    penv.fail.add("pay_numbers")
+    body = penv.client.get("/api/bookings/payments?range=30d").json()
+    assert body["numbers"] is None and body["reasons"] is not None
+
+
+def test_payments_list_filters_and_pages(penv):
+    r = penv.client.get("/api/bookings/payments/list?range=7d&method=upi&status=failed&offset=50")
+    assert r.json() == {"rows": [{"booking_id": "fb1"}], "total": 61, "offset": 50, "limit": 50, "errors": {}}
+    assert penv.calls["pay_list"] == [(R7.start, R7.end, ["u1"], "upi", "failed", 50)]
+    penv.client.get("/api/bookings/payments/list")
+    assert penv.calls["pay_list"][-1][3:] == (None, None, 0)
+
+
+@pytest.mark.parametrize("query", ["method=cash", "status=done", "offset=-1"])
+def test_payments_list_rejects_unknown_filters(penv, query):
+    assert penv.client.get(f"/api/bookings/payments/list?{query}").status_code == 422
+
+
+def test_payments_list_failure_blanks_the_list(penv):
+    penv.fail.add("pay_list")
+    body = penv.client.get("/api/bookings/payments/list").json()
+    assert body["rows"] is None and body["total"] is None and body["errors"]["list"].startswith("Not readable yet")
+
+
+def test_demand_shape_and_compare(penv):
+    body = penv.client.get("/api/bookings/demand?range=7d").json()
+    assert body["numbers"]["flight_searches"] == {"value": 100, "prev": 40, "change": "+150%"}
+    assert body["numbers"]["hotels_per_100"]["value"] is None
+    assert body["routes"] == {"searched": [{"label": "routes_searched", "n": 3}], "booked": [{"label": "routes_booked", "n": 3}]}
+    assert body["airlines_booked"] == [{"label": "airlines_booked", "n": 3}]
+    assert body["cities"] == {"searched": [{"label": "cities_searched", "n": 3}], "booked": [{"label": "hotels_booked", "n": 3}]}
+    assert body["errors"] == {}
+    assert penv.calls["routes_booked"] == [(R7.start, R7.end, ["u1"])]
+
+
+def test_demand_failed_section_blanks_only_itself(penv):
+    penv.fail.add("airlines_booked")
+    body = penv.client.get("/api/bookings/demand?range=7d").json()
+    assert body["airlines_booked"] is None and body["errors"]["airlines_booked"].startswith("Not readable yet")
+    assert body["routes"]["searched"] and body["numbers"] is not None
+
+
+@pytest.mark.parametrize("url", ["/api/bookings/payments", "/api/bookings/payments/list", "/api/bookings/demand"])
+@pytest.mark.parametrize("query,detail", [("range=90d", "Unknown range"),
+                                          ("from=2026-08-01&to=2026-12-01", "Pick at most 92 days")])
+def test_new_endpoints_bad_range_400(penv, url, query, detail):
+    r = penv.client.get(f"{url}?{query}")
+    assert r.status_code == 400 and r.json() == {"detail": detail}
+
+
+def test_new_endpoints_cache_20_seconds(penv):
+    for _ in range(2):
+        penv.client.get("/api/bookings/demand?range=7d")
+        penv.client.get("/api/bookings/payments?range=7d")
+    assert len(penv.calls["demand_numbers"]) == 2 and len(penv.calls["pay_numbers"]) == 2
+
+
+NEW_READERS = {
+    "pay_numbers": lambda c: payments_range.read_payment_numbers(c, START, END, EX),
+    "reasons": lambda c: payments_range.read_payment_reasons(c, START, END, EX),
+    "refunds": lambda c: payments_range.read_refunds(c, START, END, EX),
+    "pay_daily": lambda c: payments_range.read_daily_payments(c, START, END, EX),
+    **{f"pay_list:{m}:{s}": (lambda c, m=m, s=s: payments_range.read_payment_list(c, START, END, EX, m, s, 0))
+       for m in (None, *payments_range.METHOD_GROUPS) for s in (None, *payments_range.STATUS_GROUPS)},
+    "demand_numbers": lambda c: demand.read_demand_numbers(c, START, END, EX),
+    "routes_searched": lambda c: demand.read_routes_searched(c, START, END, EX),
+    "routes_booked": lambda c: demand.read_routes_booked(c, START, END, EX),
+    "airlines_booked": lambda c: demand.read_airlines_booked(c, START, END, EX),
+    "cities_searched": lambda c: demand.read_cities_searched(c, START, END, EX),
+    "hotels_booked": lambda c: demand.read_hotels_booked(c, START, END, EX),
+}
+
+
+def test_new_readers_select_nothing_personal():
+    for name, call in NEW_READERS.items():
+        con = FakeCon()
+        call(con)
+        assert con.sent, name
+        for sql, params in con.sent:
+            assert isinstance(params, dict) and _placeholders(sql) == set(params), name
+            assert re.match(r"\s*(SELECT|WITH)\b", sql), name
+            _no_personal_data(sql)
+            assert "$excluded" in sql  # every statement leaves the excluded accounts out
+    con = FakeCon()
+    payments_range.read_payment_numbers(con, START, END, EX)
+    assert 'o."userId"' in con.sent[0][0] and 'payments."PaymentTransaction"' in con.sent[0][0]
+
+
+def test_new_readers_with_zero_rows():
+    assert payments_range.read_payment_numbers(FakeCon(), START, END, EX) == {
+        "attempts": 0, "succeeded": 0, "failed": 0, "pending": 0, "success_pct": 0.0,
+        "by_method": {m: {"attempts": 0, "succeeded": 0} for m in ("upi", "card", "netbanking", "other")}}
+    assert payments_range.read_payment_reasons(FakeCon(), START, END, EX) == []
+    assert payments_range.read_refunds(FakeCon(), START, END, EX) == {"count": 0, "inr": 0.0, "by_status": {}}
+    assert payments_range.read_daily_payments(FakeCon(), START, END, EX) == []
+    assert payments_range.read_payment_list(FakeCon(), START, END, EX, None, None, 0) == {"rows": [], "total": 0}
+    assert demand.read_demand_numbers(FakeCon(), START, END, EX) == {
+        "flight_searches": 0, "hotel_searches": 0, "flights_per_100": None, "hotels_per_100": None}
+    for f in (demand.read_routes_searched, demand.read_routes_booked, demand.read_airlines_booked,
+              demand.read_cities_searched, demand.read_hotels_booked):
+        assert f(FakeCon(), START, END, EX) == []
+
+
+def test_payment_numbers_success_rate_by_method():
+    def answer(sql):
+        return ["method", "succeeded", "failed", "pending"], [("upi", 6, 2, 1), ("other", 1, 1, 0)]
+    out = payments_range.read_payment_numbers(FakeCon(answer), START, END, EX)
+    assert (out["attempts"], out["succeeded"], out["failed"], out["pending"]) == (10, 7, 3, 1)
+    assert out["success_pct"] == 70.0
+    assert out["by_method"]["upi"] == {"attempts": 8, "succeeded": 6} and out["by_method"]["card"] == {"attempts": 0, "succeeded": 0}
+
+
+def test_payment_list_rows_are_masked_and_linked():
+    names = ["total", "id", "created", "at", "method", "status", "amount", "error", "reference_type", "booking_id"]
+    rows = [(2, "t1", None, "2026-12-07T05:00:00Z", "upi", "FAILED", 5234.567, "Declined for ab@gmail.com", "FLIGHT", "fb1"),
+            (2, "t2", None, "2026-12-07T04:00:00Z", "card", "CAPTURED", 100.0, None, "WALLET_TOPUP", "x9")]
+    out = payments_range.read_payment_list(FakeCon(lambda s: (names, rows)), START, END, EX, None, None, 0)
+    assert out["total"] == 2
+    first = out["rows"][0]
+    assert first["status"] == "failed" and first["amount_inr"] == 5234.57 and first["product"] == "flights"
+    assert first["booking_id"] == "fb1" and "ab@gmail.com" not in first["error"]
+    assert out["rows"][1]["status"] == "succeeded" and out["rows"][1]["product"] is None and out["rows"][1]["booking_id"] is None
+
+
+def test_payment_reasons_are_masked():
+    out = payments_range.read_payment_reasons(
+        FakeCon(lambda s: (["label", "count"], [("Call 9876543210 for ab@gmail.com", 3)])), START, END, EX)
+    assert out[0]["count"] == 3 and "ab@gmail.com" not in out[0]["label"] and "9876543210" not in out[0]["label"]
+
+
+def test_demand_per_100_rounds_to_one_decimal():
+    names = ["flight_searches", "hotel_searches", "flights", "hotels"]
+    out = demand.read_demand_numbers(FakeCon(lambda s: (names, [(300, 0, 7, 2)])), START, END, EX)
+    assert out == {"flight_searches": 300, "hotel_searches": 0, "flights_per_100": 2.3, "hotels_per_100": None}
+
+
+def test_demand_groups_cities_case_insensitively():
+    con = FakeCon()
+    demand.read_cities_searched(con, START, END, EX)
+    assert 'GROUP BY lower(trim("destinationName"))' in con.sent[0][0] and "LIMIT 10" in con.sent[0][0]
