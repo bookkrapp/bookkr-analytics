@@ -151,3 +151,11 @@ Append-only. Newest at the bottom. See `CLAUDE.md`.
 **Summary:** Task 2: live chat view API (GET /api/chats/{id}) and Conversations list (GET /api/chats)
 
 **Files:** `backend/bookr_analyst/api.py`, `backend/bookr_analyst/chats_api.py`, `backend/bookr_analyst/readers/chat.py`, `backend/tests/test_chats_api.py`
+
+---
+
+## 2026-12-08 12:43 IST · `worktree-agent-a2651f501b3ce2b73`
+
+**Summary:** Task 2 fix round 1: card_summary for oversized cards (octet_length gate); warm live pool (min_size=POOL_MAX, max_idle=600, check) with startup warm-up
+
+**Files:** `backend/bookr_analyst/api.py`, `backend/bookr_analyst/live.py`, `backend/bookr_analyst/readers/chat.py`, `backend/tests/test_chats_api.py`, `backend/tests/test_live.py`

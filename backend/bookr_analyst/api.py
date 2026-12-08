@@ -654,6 +654,8 @@ app.include_router(friction_router)
 def _schedule():
     from .sync import run_sync
     start_daily_scheduler(run_sync)
+    from . import live
+    live.warm_up()
     # Empty database: pull the first copy in the background instead of showing an empty app.
     try:
         if settings.source_database_url and not is_synced():

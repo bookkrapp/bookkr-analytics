@@ -52,7 +52,7 @@ def env(monkeypatch):
                "bookings": "read_bookings", "llm": "read_llm", "list": "read_chat_list"}
     stub("chat", lambda: s.chat and dict(s.chat))
     stub("messages", [{"at": "2026-12-07T05:00:01Z", "role": "USER", "kind": None, "text": "hi", "card_type": None,
-                       "card": None}])
+                       "card": None, "card_summary": None}])
     stub("searches", {"flights": [{"from": "DEL", "to": "BOM", "results": 12}], "hotels": []})
     stub("bookings", [{"product": "flights", "id": "fb1", "status": "BOOKED", "amount_inr": 5000.0,
                        "created_at": "2026-12-07T05:09:00Z"}])
@@ -117,10 +117,11 @@ def test_list_bad_range_400(env):
 
 # ---- readers ----
 
-def _msg_answer(content, card=None, card_type=None):
+def _msg_answer(content, card=None, card_type=None, has_card=None, items=None):
     def answer(sql):
-        return ["at", "role", "kind", "content", "card_type", "card"], \
-            [("2026-12-07T05:00:00Z", "USER", None, content, card_type, card)]
+        return ["at", "role", "kind", "content", "card_type", "card", "has_card", "card_items"], \
+            [("2026-12-07T05:00:00Z", "USER", None, content, card_type, card,
+              card_type is not None if has_card is None else has_card, items)]
     return answer
 
 
@@ -142,10 +143,21 @@ def test_card_too_big_is_null():
     sql = FakeCon()
     chat.read_messages(sql, "c1")
     text = sql.sent[0][0]
-    assert "< 8192 THEN" in text and "metadata->'card'" in text and "deletedAt" in text and "LIMIT 500" in text
+    assert "octet_length((metadata->'card')::text) < 8192 THEN" in text and "metadata->'card'" in text and "deletedAt" in text and "LIMIT 500" in text
     # a card the database did not send (8 KB or more) comes out null, whatever the type
-    out = chat.read_messages(FakeCon(_msg_answer("hi", None, "flight_results")), "c1")
+    out = chat.read_messages(FakeCon(_msg_answer("hi", None, "flight_results", items=183)), "c1")
     assert out[0]["card"] is None and out[0]["card_type"] == "flight_results"
+    assert out[0]["card_summary"] == {"type": "flight_results", "items": 183}
+    assert "card.data.data" not in text and "{card,data,data}" in text and "{card,data,options}" in text
+
+
+def test_oversized_card_without_a_list_has_no_item_count_and_small_card_no_summary():
+    out = chat.read_messages(FakeCon(_msg_answer("hi", None, "weird", items=None)), "c1")
+    assert out[0]["card_summary"] == {"type": "weird", "items": None}
+    out = chat.read_messages(FakeCon(_msg_answer("hi", json.dumps({"type": "payment_result"}), "payment_result")), "c1")
+    assert out[0]["card"] == {"type": "payment_result"} and out[0]["card_summary"] is None
+    out = chat.read_messages(FakeCon(_msg_answer("hi")), "c1")
+    assert out[0]["card"] is None and out[0]["card_summary"] is None
 
 
 def test_readers_with_zero_rows():
@@ -192,7 +204,7 @@ CALLS = {
     **{f"list:{b}:{g}": (lambda c, b=b, g=g: chat.read_chat_list(c, START, END, EX, b, g, 0))
        for b in chat.YES_NO for g in chat.YES_NO},
 }
-WHOLE_METADATA = re.compile(r'\bmetadata\b(?!\s*->)')
+WHOLE_METADATA = re.compile(r'\bmetadata\b(?!\s*(->|#>))')
 
 
 @pytest.mark.parametrize("name", CALLS)

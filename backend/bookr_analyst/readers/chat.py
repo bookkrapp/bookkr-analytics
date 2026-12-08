@@ -14,6 +14,12 @@ from .bookings import PRODUCTS
 MESSAGE_LIMIT = 500
 TEXT_MAX = 4000
 CARD_MAX_BYTES = 8192
+# Where a card keeps its main list (card.data.<key>), from a production sample: flight_results `data.data`,
+# itinerary_options `data.options`; the hotel keys are the likely names, none was in the sample.
+CARD_LISTS = ("data", "options", "hotels", "results")
+_CARD_ITEMS = "coalesce(" + ", ".join(
+    f"CASE WHEN jsonb_typeof(metadata#>'{{card,data,{k}}}') = 'array' THEN jsonb_array_length(metadata#>'{{card,data,{k}}}') END"
+    for k in CARD_LISTS) + ")"
 LIST_LIMIT = 50
 YES_NO = ("any", "yes", "no")
 
@@ -38,15 +44,20 @@ def read_chat(con, chat_id: str) -> dict | None:
 
 def read_messages(con, chat_id: str) -> list[dict]:
     """The chat's messages, oldest first, at most 500; deleted ones are left out: `[{at, role, kind, text, card_type,
-    card}]`. Text is masked and cut to 4000 characters; the card is masked, and null when its JSON is 8 KB or more."""
+    card, card_summary}]`. Text is masked and cut to 4000 characters; the card is masked. A card of 8 KB or more is not
+    sent: `card` is null and `card_summary` is `{type, items}`, items being the length of its main list (None when it
+    has none); `card_summary` is null for every other message."""
     rows = db.rows(con, f"""SELECT {utc_iso('"createdAt"')} AS at, role::text AS role, kind, content,
             metadata->'card'->>'type' AS card_type,
-            CASE WHEN length((metadata->'card')::text) < {CARD_MAX_BYTES} THEN metadata->'card' END AS card
+            CASE WHEN octet_length((metadata->'card')::text) < {CARD_MAX_BYTES} THEN metadata->'card' END AS card,
+            metadata->'card' IS NOT NULL AS has_card, {_CARD_ITEMS} AS card_items
        FROM "Message"
       WHERE "chatSessionId" = $id AND "deletedAt" IS NULL
       ORDER BY "createdAt", id LIMIT {MESSAGE_LIMIT}""", {"id": chat_id}, json_cols=("card",))
     return [{"at": r["at"], "role": r["role"], "kind": r["kind"], "text": mask_text(r["content"], TEXT_MAX),
-             "card_type": r["card_type"], "card": None if r["card"] is None else mask_obj(r["card"])} for r in rows]
+             "card_type": r["card_type"], "card": None if r["card"] is None else mask_obj(r["card"]),
+             "card_summary": {"type": r["card_type"], "items": r["card_items"]}
+             if r["has_card"] and r["card"] is None else None} for r in rows]
 
 
 def read_searches(con, chat_id: str) -> dict:
