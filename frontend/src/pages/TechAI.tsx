@@ -1,6 +1,6 @@
 // Tech & AI issues: the ranked friction issues for the range at the top, one tab per owner group.
 // Reads the laptop-run analysis in the shared `friction` data (GET /api/friction/report?range|from|to&group=).
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { isFor, useApi } from "../api";
 import { Bars, Broken, BrokenKpi, Card, Empty, ErrorBox, KpiC, Loading, Table } from "../components";
@@ -22,12 +22,13 @@ function runTime(at: string) {
   return `${date} ${time}`;
 }
 
-export function coverageLine(rep: any) {
+function coverageLine(rep: any) {
   const c = rep.coverage;
   if (!c) return null;
   const run = rep.last_run?.at ? ` · Last run ${runTime(rep.last_run.at)}` : "";
   if (!c.analysed) return `0 of ${c.days} days analysed — run the laptop job${run}`;
-  const missing = c.missing?.length ? ` · not yet: ${c.missing.map(day).join(", ")}` : "";
+  const n = c.missing?.length ?? 0;   // a long list of dates is noise: name them only when there are a few
+  const missing = !n ? "" : n <= 3 ? ` · not yet: ${c.missing.map(day).join(", ")}` : ` · ${n} days not analysed yet`;
   return `${c.analysed} of ${c.days} days analysed${missing}${run}`;
 }
 
@@ -35,21 +36,27 @@ function FrictionTab({ sub }: { sub: Sub }) {
   const group = sub.key === "ai" ? "ai" : "technical";
   const [closed, setClosed] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const { bumpRefresh } = useFilters();
+  const { bumpRefresh, rangeParams } = useFilters();
   const act = useIssueActions();
   const { data: rep, error, loading, fresh } = useApi("/api/friction/report", { group, closed: closed ? 1 : 0 });
+  // after an action the list refetches: keep showing it meanwhile instead of blanking the tab to "Loading"
+  const [refreshing, setRefreshing] = useState(false);
+  const [hidden, setHidden] = useState<Set<number>>(new Set());   // acted on: gone from the list before the refetch lands
+  const rangeKey = JSON.stringify(rangeParams());
+  useEffect(() => { if (fresh || error) { setRefreshing(false); setHidden(new Set()); } }, [fresh, error]);
+  useEffect(() => setRefreshing(false), [rangeKey]);
   const header = <PageHeader path="/tech" sub={sub} />;
   if (error && !rep) return <>{header}<ErrorBox error={error} /></>;
   // useApi keeps the last report while another range loads: never show it under the new range
-  if (!rep || !fresh || rep.group !== group || !!rep.closed !== closed) return <>{header}{loading || !error ? <Loading /> : <ErrorBox error={error!} />}</>;
-  const rows: any[] = rep.issues ?? [];
+  if (!rep || !(fresh || refreshing) || rep.group !== group || !!rep.closed !== closed) return <>{header}{loading || !error ? <Loading /> : <ErrorBox error={error!} />}</>;
+  const rows: any[] = (rep.issues ?? []).filter((r: any) => !hidden.has(r.id));
   const line = coverageLine(rep);
   const c = rep.counts ?? {};
   const ids = [...selected];
   const toggle = (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   // after a bulk action: on success clear the selection and refetch; on failure keep it (the bar shows the error)
   const run = async (p: Promise<boolean>, only?: number[]) => {
-    if (await p) { setSelected((s) => (only ? new Set([...s].filter((i) => !only.includes(i))) : new Set())); bumpRefresh(); }
+    if (await p) { setSelected((s) => (only ? new Set([...s].filter((i) => !only.includes(i))) : new Set())); setHidden((h) => new Set([...h, ...(only ?? ids)])); setRefreshing(true); bumpRefresh(); }
   };
   const list = (items: any[]) => <IssueRows rows={items} selected={selected} onToggle={toggle} busy={act.busy} onAdd={closed ? undefined : (id) => run(act.setStatus([id], "todo"), [id])} />;
   return (
