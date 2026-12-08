@@ -13,10 +13,11 @@ import Investigate from "./FrictionInvestigate";
 
 export { TYPE_LABEL };
 
+/** The reviewer's name from this browser; read it when needed, since the "Your name" box can change it at any time. */
+export const getReviewer = () => { try { return localStorage.getItem("ba.reviewer") ?? ""; } catch { return ""; } };
+
 export function useReviewer(): [string, (v: string) => void] {
-  const [name, setName] = useState(() => {
-    try { return localStorage.getItem("ba.reviewer") ?? ""; } catch { return ""; }
-  });
+  const [name, setName] = useState(getReviewer);
   const set = (v: string) => {
     setName(v);
     try { localStorage.setItem("ba.reviewer", v); } catch { /* ignore */ }
@@ -24,7 +25,7 @@ export function useReviewer(): [string, (v: string) => void] {
   return [name, set];
 }
 
-async function post(path: string, body: any) {
+export async function post(path: string, body: any) {
   const res = await apiFetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.detail ?? res.statusText);

@@ -1,6 +1,6 @@
 // Tech & AI issues: the ranked friction issues for the range at the top, one tab per owner group.
 // Reads the laptop-run analysis in the shared `friction` data (GET /api/friction/report?range|from|to&group=).
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { isFor, useApi } from "../api";
 import { Bars, Broken, BrokenKpi, Card, Empty, ErrorBox, KpiC, Loading, Table } from "../components";
@@ -10,7 +10,7 @@ import { Services } from "./Quality";
 import { useSub, PageHeader, type Sub } from "../nav";
 import { Dataset } from "./Friction";
 import { RagPack } from "./FrictionReport";
-import { BriefLink, IssueRows, SelectionBar, useIssueActions } from "./IssueRows";
+import { BriefLink, IssueRows, SelectionBar, useIssueActions, useSelection } from "./IssueRows";
 
 const IST = "Asia/Kolkata";
 const day = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
@@ -35,38 +35,42 @@ function coverageLine(rep: any) {
 function FrictionTab({ sub }: { sub: Sub }) {
   const group = sub.key === "ai" ? "ai" : "technical";
   const [closed, setClosed] = useState(false);
-  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const sel = useSelection();
   const { bumpRefresh, rangeParams } = useFilters();
   const act = useIssueActions();
   const { data: rep, error, loading, fresh } = useApi("/api/friction/report", { group, closed: closed ? 1 : 0 });
-  // after an action the list refetches: keep showing it meanwhile instead of blanking the tab to "Loading"
-  const [refreshing, setRefreshing] = useState(false);
-  const [hidden, setHidden] = useState<Set<number>>(new Set());   // acted on: gone from the list before the refetch lands
+  // After an action the list refetches. Until fresh data lands (or it fails, or the range changes), keep showing the last
+  // report instead of blanking the tab to "Loading", without the rows that were acted on.
+  const [pending, setPending] = useState<Set<number> | null>(null);
   const rangeKey = JSON.stringify(rangeParams());
-  useEffect(() => { if (fresh || error) { setRefreshing(false); setHidden(new Set()); } }, [fresh, error]);
-  useEffect(() => setRefreshing(false), [rangeKey]);
+  const lastRange = useRef(rangeKey);
+  useEffect(() => {
+    if (fresh || error || lastRange.current !== rangeKey) { lastRange.current = rangeKey; setPending(null); }
+  }, [fresh, error, rangeKey]);
   const header = <PageHeader path="/tech" sub={sub} />;
   if (error && !rep) return <>{header}<ErrorBox error={error} /></>;
   // useApi keeps the last report while another range loads: never show it under the new range
-  if (!rep || !(fresh || refreshing) || rep.group !== group || !!rep.closed !== closed) return <>{header}{loading || !error ? <Loading /> : <ErrorBox error={error!} />}</>;
-  const rows: any[] = (rep.issues ?? []).filter((r: any) => !hidden.has(r.id));
+  if (!rep || !(fresh || pending) || rep.group !== group || !!rep.closed !== closed) return <>{header}{loading || !error ? <Loading /> : <ErrorBox error={error!} />}</>;
+  const rows: any[] = (rep.issues ?? []).filter((r: any) => !pending?.has(r.id));
   const line = coverageLine(rep);
   const c = rep.counts ?? {};
-  const ids = [...selected];
-  const toggle = (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  // after a bulk action: on success clear the selection and refetch; on failure keep it (the bar shows the error)
+  const ids = sel.ids;
+  // success: a single-card action (`only`) drops just that id from the selection, a bulk action clears it; failure keeps it (the bar shows the error)
   const run = async (p: Promise<boolean>, only?: number[]) => {
-    if (await p) { setSelected((s) => (only ? new Set([...s].filter((i) => !only.includes(i))) : new Set())); setHidden((h) => new Set([...h, ...(only ?? ids)])); setRefreshing(true); bumpRefresh(); }
+    if (!(await p)) return;
+    if (only) sel.drop(only); else sel.clear();
+    setPending((h) => new Set([...(h ?? []), ...(only ?? ids)]));
+    bumpRefresh();
   };
-  const list = (items: any[]) => <IssueRows rows={items} selected={selected} onToggle={toggle} busy={act.busy} onAdd={closed ? undefined : (id) => run(act.setStatus([id], "todo"), [id])} />;
+  const list = (items: any[]) => <IssueRows rows={items} selected={sel.selected} onToggle={sel.toggle} busy={act.busy} onAdd={closed ? undefined : (id) => run(act.setStatus([id], "todo"), [id])} />;
   return (
-    <div className={selected.size ? "has-sel" : undefined}>
+    <div className={sel.selected.size ? "has-sel" : undefined}>
       {header}
       {line && <div className="muted small" style={{ margin: "8px 0" }}>{line}</div>}
-      {!selected.size && act.error && <div className="down small" style={{ marginBottom: 8 }}>{act.error}</div>}
+      {!sel.selected.size && act.error && <div className="down small" style={{ marginBottom: 8 }}>{act.error}</div>}
       {closed ? (
         <>
-          <div className="small" style={{ margin: "10px 0" }}><button className="link-btn" onClick={() => { setClosed(false); setSelected(new Set()); }}>← Back to open issues</button>
+          <div className="small" style={{ margin: "10px 0" }}><button className="link-btn" onClick={() => { setClosed(false); sel.clear(); }}>← Back to open issues</button>
             <span className="muted"> · Closed (Won't fix, Not an issue)</span></div>
           {rows.length ? list(rows) : <Empty text="No closed issues in this range." />}
         </>
@@ -84,7 +88,7 @@ function FrictionTab({ sub }: { sub: Sub }) {
       ) : <Empty text="No open issues in this range." />}
       <div className="muted small" style={{ marginTop: 14 }}>
         <Link to="/board">On the board {fmtNum(c.on_board ?? 0)}</Link> · <Link to={`/board/removed?group=${group}`}>Removed {fmtNum(c.removed ?? 0)}</Link> ·{" "}
-        <button className="link-btn" onClick={() => { setClosed(true); setSelected(new Set()); }}>Closed (Won't fix, Not an issue) {fmtNum(c.closed ?? 0)}</button>
+        <button className="link-btn" onClick={() => { setClosed(true); sel.clear(); }}>Closed (Won't fix, Not an issue) {fmtNum(c.closed ?? 0)}</button>
         {" "}· Friction tools: <Link to="/friction/patterns">Patterns</Link> · <Link to="/friction/queue">Review queue</Link> · <Link to="/friction/rules">Rules</Link>
       </div>
       {group === "ai" && (
@@ -95,8 +99,8 @@ function FrictionTab({ sub }: { sub: Sub }) {
           <details style={{ marginTop: 12 }}><summary>Dataset files (prompts, fine-tuning, engineering)</summary><Dataset /></details>
         </details>
       )}
-      {selected.size > 0 && (
-        <SelectionBar count={selected.size} error={act.error} onClear={() => setSelected(new Set())}
+      {sel.selected.size > 0 && (
+        <SelectionBar count={sel.selected.size} error={act.error} onClear={sel.clear}
           actions={<>
             {!closed && <button className="btn primary" disabled={act.busy} onClick={() => run(act.setStatus(ids, "todo"))}>Add to board</button>}
             <BriefLink ids={ids} />

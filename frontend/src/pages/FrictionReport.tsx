@@ -145,10 +145,15 @@ function TeamChip({ team }: { team?: string }) {
   return <span className="team-chip">{icon} {team}</span>;
 }
 
-export const SEV = (s: number) => (s >= 2.5 ? ["High", "high"] : s >= 1.75 ? ["Medium", "medium"] : ["Low", "low"]);
+const SEV = (s: number) => (s >= 2.5 ? ["High", "high"] : s >= 1.75 ? ["Medium", "medium"] : ["Low", "low"]);
+
+/** "● High" in the severity colour. */
+export function SevText({ s, suffix = "" }: { s: number; suffix?: string }) {
+  const [label, cls] = SEV(s);
+  return <span className={`sev-txt ${cls}`}>● {label}{suffix}</span>;
+}
 
 export function IssueCard({ r, onOpen }: { r: any; onOpen: () => void }) {
-  const [sev, cls] = SEV(r.avg_severity);
   return (
     <button className={`issue-card ${r.priority?.toLowerCase()}`} onClick={onOpen}>
       <div className="issue-card-top">
@@ -162,7 +167,7 @@ export function IssueCard({ r, onOpen }: { r: any; onOpen: () => void }) {
         <span title="Users who hit this issue">👥 <b>{fmtNum(r.users)}</b> users</span>
         <span title="Chats with this issue">💬 <b>{fmtNum(r.chats)}</b> chats</span>
         <span><Trend cur={r.chats} prev={r.prev_chats} trend={r.trend} /></span>
-        <span className={`sev-txt ${cls}`}>● {sev} severity</span>
+        <SevText s={r.avg_severity} suffix=" severity" />
         {r.booked_chats > 0 && <span title="Chats that still booked">✅ {r.booked_chats} still booked</span>}
       </div>
       <div className="issue-meta">
@@ -186,7 +191,7 @@ function IssueTable({ rows, nav }: { rows: any[]; nav: (p: string) => void }) {
       { key: "chats", label: "Chats", num: true },
       { key: "trend", label: "vs previous", render: (r) => <Trend cur={r.chats} prev={r.prev_chats} trend={r.trend} /> },
       { key: "avg_severity", label: "Severity", info: "f_issue_severity",
-        render: (r) => { const [s, c] = SEV(r.avg_severity); return <span className={`sev-txt ${c}`}>● {s}</span>; } },
+        render: (r) => <SevText s={r.avg_severity} /> },
       { key: "bucket", label: "Bucket", render: (r) => <BucketPill b={r.bucket} /> },
       { key: "fix_lane", label: "Fix goes to", render: (r) => <LanePill lane={r.fix_lane} /> },
     ]} />
