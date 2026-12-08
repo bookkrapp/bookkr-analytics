@@ -168,6 +168,15 @@ def test_planned_hidden_by_default_regression_shown(fake):
     assert labels == {2: "In progress", 4: "Fixed", 5: "Won't fix"}
 
 
+def test_a_tab_leaves_regressions_to_the_board(fake):
+    fake(meta=[issue_meta(1, "open"), issue_meta(3, "fixed", status_at="2026-12-01T00:00:00")],
+         stats=[stat(1), stat(3)])
+    rep = IS.range_report(date(2026, 12, 2), TODAY, None, None)
+    assert {i["id"] for i in rep["issues"]} == {1, 3}            # the brief still sees the regression
+    tab = IS.range_report(date(2026, 12, 2), TODAY, None, "technical")   # issue_meta's bucket is technical
+    assert {i["id"] for i in tab["issues"]} == {1}
+
+
 def _client(monkeypatch, fake):
     f = fake(meta=[issue_meta(1, "open"), issue_meta(2, "in_progress")], stats=[stat(1), stat(2)],
              runs=[{"day": "2026-12-06", "mode": "llm", "sessions_scanned": 5, "sessions_judged": 2, "sessions_flagged": 1}],

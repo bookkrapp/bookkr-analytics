@@ -437,7 +437,8 @@ def range_report(start: date, end: date, journey: str | None = None, group: str 
             "score": score, "regression": bool(regression),
             "new_this_period": bool(m["created_at"][:10] >= s),
         })
-    active = sorted((i for i in issues if i["chats"] and (i["status"] == "open" or i["regression"])),
+    # a tab (group given) lists open issues only: a fixed issue seen again is back in To do on the Fix board instead
+    active = sorted((i for i in issues if i["chats"] and (i["status"] == "open" or (i["regression"] and not group))),
                     key=lambda i: (-i["score"], -i["chats"], i["id"]))
     for rank, i in enumerate(active, 1):
         i["rank"] = rank
