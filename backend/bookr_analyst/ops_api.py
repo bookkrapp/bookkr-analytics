@@ -306,7 +306,7 @@ def list_payments(days: int = 30, exclude_internal: bool = True, status: str | N
             ORDER BY t.created_at DESC LIMIT {limit}""", {"s": w["start"], "e": w["end"], "m": method, "r": reason})}
 
 
-@router.get("/support")
+@router.get("/support/copy")  # the synced-copy page; /api/support is the live one (support_api.py)
 def support(days: int = 30, exclude_internal: bool = True):
     x = exclude_internal
     with connect() as con:

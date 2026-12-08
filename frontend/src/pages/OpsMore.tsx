@@ -78,7 +78,7 @@ export function PaymentsPage() {
 
 export function SupportPage() {
   const nav = useNavigate();
-  const { data, error, loading } = useApi("/api/support");
+  const { data, error, loading } = useApi("/api/support/copy");
   if (error) return <ErrorBox error={error} />;
   if (loading && !data) return <Loading />;
   const a = data.awaiting ?? {};

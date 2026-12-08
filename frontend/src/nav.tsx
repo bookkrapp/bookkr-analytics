@@ -59,7 +59,6 @@ export const NAV: Section[] = [
       { key: "operations", label: "Operations", icon: "🩺", question: "Are Bookkr's services up, and did the hotel catalogue sync run?", applies: {} },
     ],
   },
-  { path: "/conversations", label: "Conversations", icon: "💬", subs: [] },
   { path: "/ask", label: "Ask", icon: "❓", subs: [] },
   {
     path: "/friction", label: "Friction Finder", icon: "🔍", subs: [
@@ -85,6 +84,8 @@ export const NAV_NEW: Section[] = [
       { key: "demand", label: "Demand", icon: "🔎", question: "What do people search for, and which routes, airlines and cities do they actually book?", applies: { date: true } },
     ],
   },
+  { path: "/support", label: "Support", icon: "🎧", subs: [] },
+  { path: "/conversations", label: "Conversations", icon: "💬", subs: [] },
   {
     path: "/tech", label: "Tech & AI issues", icon: "🛠️", subs: [
       { key: "technical", label: "Technical", icon: "⚙️", question: "Which technical problems hurt users most, and what should engineering fix first?", applies: { date: true } },

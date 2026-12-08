@@ -7,8 +7,8 @@ import Login from "./pages/Login";
 import Overview from "./pages/Overview";
 import Funnel from "./pages/Funnel";
 import Ops from "./pages/Ops";
-import Sessions from "./pages/Sessions";
-import SessionDetail from "./pages/SessionDetail";
+import SupportLive from "./pages/SupportLive";
+import Conversations from "./pages/Conversations";
 import Ask from "./pages/Ask";
 import Users from "./pages/Users";
 import FrictionReview from "./pages/FrictionReview";
@@ -121,13 +121,20 @@ function FrictionOrReview() {
   return sub && /^\d+$/.test(sub) ? <FrictionReview /> : <Navigate to={{ pathname: "/tech/technical", search: loc.search }} replace />;
 }
 
+/** The old /conversations/:id address is the live chat page now. */
+function ToChat() {
+  const { id } = useParams();
+  const loc = useLocation();
+  return <Navigate to={{ pathname: `/chats/${id}`, search: loc.search }} replace />;
+}
+
 /** Paths of the old pages, which read the synced copy (Refresh data belongs to them only). */
 const isOldPath = (p: string) => NAV.some((s) => s.path !== "/friction" && (p === s.path || p.startsWith(s.path + "/")));
 /** Not shown in the menu: unused (spec §14). Their addresses still open. */
 const MENU_HIDDEN = new Set(["/ask", "/tracker", "/friction"]);
-const SUB_HIDDEN = new Set(["/ops/outcomes", "/overview/bookings", "/overview/demand", "/ops/payments"]);
+const SUB_HIDDEN = new Set(["/ops/outcomes", "/overview/bookings", "/overview/demand", "/ops/payments", "/ops/support", "/ops/attention"]);
 /** Pages with their own period picker, or no period at all: the range bar at the top would do nothing there. */
-const noRangeBar = (p: string) => p.startsWith("/friction") || /^\/conversations\/[^/]+/.test(p) || /^\/chats\/[^/]+/.test(p);
+const noRangeBar = (p: string) => p.startsWith("/friction") || /^\/(conversations|chats)\/[^/]+/.test(p);
 
 type Auth = { state: "checking" | "login" | "app" | "error"; login: boolean };
 
@@ -247,8 +254,9 @@ function Shell({ login, onLogout }: { login: boolean; onLogout: () => void }) {
             <Route path="/growth/:sub" element={<Growth />} />
             <Route path="/quality/:sub" element={<Quality />} />
             <Route path="/tracker" element={<Tracker />} />
-            <Route path="/conversations" element={<Sessions />} />
-            <Route path="/conversations/:id" element={<SessionDetail />} />
+            <Route path="/support" element={<SupportLive />} />
+            <Route path="/conversations" element={<Conversations />} />
+            <Route path="/conversations/:id" element={<ToChat />} />
             <Route path="/ask" element={<Ask />} />
             <Route path="/friction/issue/:id" element={<FrictionIssue />} />
             <Route path="/friction/:sub" element={<FrictionOrReview />} />
