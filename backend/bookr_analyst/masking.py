@@ -8,10 +8,12 @@ import json
 import re
 from typing import Any
 
-EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+# Each pattern starts only where a run of handle characters starts (the lookbehind), so a long run with no `@` is
+# scanned once rather than once per character.
+EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 # A UPI id (VPA): a handle, `@`, and the bank's short name with no dot (john@okaxis, 9876543210@ybl). Run after EMAIL,
 # which takes every address with a dotted domain, and before PHONE, so a phone-number handle goes whole.
-UPI = re.compile(r"[A-Za-z0-9._-]{2,}@[A-Za-z]{2,}\b")
+UPI = re.compile(r"(?<![A-Za-z0-9._-])[A-Za-z0-9._-]{2,}@[A-Za-z][A-Za-z0-9]+\b")
 PHONE = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)")
 LONG_DIGITS = re.compile(r"(?<!\d)\d{11,19}(?!\d)")
 PASSPORT = re.compile(r"\b[A-PR-WYa-pr-wy][1-9]\d\s?\d{4}[1-9]\b")

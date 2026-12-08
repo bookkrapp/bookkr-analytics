@@ -707,3 +707,17 @@ def test_demand_groups_cities_case_insensitively():
     con = FakeCon()
     demand.read_cities_searched(con, START, END, EX)
     assert 'GROUP BY lower(trim("destinationName"))' in con.sent[0][0] and "LIMIT 10" in con.sent[0][0]
+
+
+def test_upi_with_digits_in_the_bank_handle_is_masked():
+    assert mask_text("paid by john@okaxis123 ok") == "paid by [upi] ok"
+    assert mask_text("Price @ 5000, hi @bookkr, a@b") == "Price @ 5000, hi @bookkr, a@b"
+    assert mask_text("mail ab@gmail.com and x:jo.hn@okicici") == "mail [email] and x:[upi]"
+
+
+def test_masking_is_linear_on_long_runs_without_an_at_sign():
+    import time
+    t = time.perf_counter()
+    mask_text("a" * 100_000)
+    mask_text("a." * 50_000)
+    assert time.perf_counter() - t < 1.0

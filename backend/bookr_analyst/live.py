@@ -65,8 +65,9 @@ def _get_pool() -> ConnectionPool:
         if _pool is None:
             if not settings.source_database_url:
                 raise LiveUnavailable("SOURCE_DATABASE_URL is not set")
+            # No `check=`: it costs a round trip per request; transaction() retries a stale connection on its first statement.
             _pool = ConnectionPool(settings.source_database_url, min_size=POOL_MAX, max_size=POOL_MAX, max_idle=600,
-                                   check=ConnectionPool.check_connection, timeout=10, kwargs={"cursor_factory": psycopg.ClientCursor},
+                                   timeout=10, kwargs={"cursor_factory": psycopg.ClientCursor},
                                    configure=db.configure, open=True)
         return _pool
 
