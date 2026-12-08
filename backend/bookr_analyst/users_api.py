@@ -116,8 +116,9 @@ def activity(range: str | None = None, frm: str | None = Query(None, alias="from
     def compute():
         errors: dict[str, str] = {}
         ids = live.excluded_ids(errors)
-        current = {"now": lambda con: read_user_counts(con, now, ids),
-                   "daily": lambda con: read_daily_active(con, r.start, r.end, ids)}
+        # the slow daily chart first: compared() puts it on the previous window's (lighter) connection
+        current = {"daily": lambda con: read_daily_active(con, r.start, r.end, ids),
+                   "now": lambda con: read_user_counts(con, now, ids)}
         if r.preset in ("today", "yesterday"):  # one day needs no chart
             del current["daily"]
         out, read_errors = live_page.compared(

@@ -69,21 +69,26 @@ def compared(r: Range, ids: list[str], readers: dict[str, WindowReader],
     """Every reader for the current and the previous window, the two windows read at the same time (a transaction
     each): `({name: compare_numbers(current, previous) or None}, errors)`. A section that failed in the current window
     is None; one that failed only in the previous window keeps its values without a change, and its error is still
-    reported. `current_only` readers (`con -> value`) run in the current window's transaction after the others and
-    come back as they are, so a page needs two connections, not three."""
+    reported. `current_only` readers (`con -> value`) don't depend on the window: they are shared out between the two
+    transactions (after the window readers) so neither connection does all the extra work, and they come back as they
+    are. A page needs two connections, not three."""
     current_only = current_only or {}
+    names = list(current_only)
+    on_prev = {n: current_only[n] for n in names[0::2]}  # the first, third, … on the previous window's connection
+    on_cur = {n: current_only[n] for n in names[1::2]}
 
     def window(start, end, extra):
         return read({**{name: (lambda con, f=f: f(con, start, end, ids)) for name, f in readers.items()}, **extra})
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        cur_job = pool.submit(window, r.start, r.end, current_only)
-        prev_job = pool.submit(window, r.prev_start, r.prev_end, {})
+        cur_job = pool.submit(window, r.start, r.end, on_cur)
+        prev_job = pool.submit(window, r.prev_start, r.prev_end, on_prev)
         (cur, errors), (prev, prev_errors) = cur_job.result(), prev_job.result()
     for name, message in prev_errors.items():
         errors.setdefault(name, message)
     out = {name: None if cur[name] is None else compare_numbers(cur[name], prev[name]) for name in readers}
-    return {**out, **{name: cur[name] for name in current_only}}, errors
+    extra = {**{n: prev[n] for n in on_prev}, **{n: cur[n] for n in on_cur}}
+    return {**out, **{name: extra[name] for name in names}}, errors
 
 
 def respond(label: str, key: str, compute: Callable[[], T]) -> T:
