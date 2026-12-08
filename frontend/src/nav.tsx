@@ -76,9 +76,17 @@ export const NAV: Section[] = [
 ];
 
 /** The new live pages (Home first). Old pages below stay on the synced copy. */
-export const NAV_NEW: Section[] = [{ path: "/home", label: "Home", icon: "🏠", subs: [] }];
+export const NAV_NEW: Section[] = [
+  { path: "/home", label: "Home", icon: "🏠", subs: [] },
+  {
+    path: "/tech", label: "Tech & AI issues", icon: "🛠️", subs: [
+      { key: "technical", label: "Technical", icon: "⚙️", question: "Which technical problems hurt users most, and what should engineering fix first?", applies: { date: true } },
+      { key: "ai", label: "AI", icon: "🤖", question: "Where did the AI misread or mishandle chats, and what should change in prompts and training data?", applies: { date: true } },
+    ],
+  },
+];
 
-export const section = (path: string) => NAV.find((s) => s.path === path)!;
+export const section = (path: string) => [...NAV_NEW, ...NAV].find((s) => s.path === path)!;
 
 /** The sub-page from the URL (/funnel/:sub), falling back to the first one. */
 export function useSub(path: string): Sub {

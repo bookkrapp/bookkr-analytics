@@ -138,5 +138,8 @@ Append-only. Newest at the bottom. See `CLAUDE.md`.
 ## 2026-12-08 12:14 IST · `worktree-agent-a2475c37c992528d9`
 
 **Summary:** Task 7: laptop catch-up job (run_friction.py, install_friction_job.py, friction_schedule.json)
+## 2026-12-08 12:27 IST · `worktree-agent-acc6adc7010b607e7`
+
+**Summary:** Tech & AI issues frontend (TechAI.tsx, nav, redirects, merge UI)
 
 **Files:** _none in the working tree — already committed?_

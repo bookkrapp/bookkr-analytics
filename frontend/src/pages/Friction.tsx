@@ -247,7 +247,7 @@ function Queue({ status, onStatus }: { status: any; onStatus: () => void }) {
   );
 }
 
-function Dataset() {
+export function Dataset() {
   const ds = useLoad<any>("/api/friction/dataset");
   const [reviewer] = useReviewer();
   const [busy, setBusy] = useState(false);
