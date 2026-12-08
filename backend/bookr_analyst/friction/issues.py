@@ -756,6 +756,8 @@ def after_daily_run(day: date) -> dict:
     if (day + timedelta(days=1)).day == 1:               # last day of the month -> monthly brief
         generate_brief("month", day, "schedule")
     write_rag_pack()
+    if J.provider() != "subscription":                   # summaries only on the Claude subscription, never on a billed key
+        return {"gists": 0, "gists_skipped": "not on the Claude subscription"}
     from .gists import write_gists                       # a failed summary pass never fails the day's run
     try:
         return {"gists": write_gists()}

@@ -97,6 +97,10 @@ def test_daily_run_survives_a_failed_summary_pass(monkeypatch):
     from bookr_analyst.friction import issues as IS
     for name in ("assign_pending", "generate_brief", "write_rag_pack"):
         monkeypatch.setattr(IS, name, lambda *a, **k: None)
+    monkeypatch.setattr(IS.J, "provider", lambda: "api")
+    monkeypatch.setattr(G, "write_gists", lambda: 99)
+    assert IS.after_daily_run(date(2026, 12, 8)) == {"gists": 0, "gists_skipped": "not on the Claude subscription"}
+    monkeypatch.setattr(IS.J, "provider", lambda: "subscription")
     monkeypatch.setattr(G, "write_gists", lambda: (_ for _ in ()).throw(RuntimeError("no Claude")))
     assert IS.after_daily_run(date(2026, 12, 8)) == {"gists": 0, "gists_error": "RuntimeError: no Claude"}
     monkeypatch.setattr(G, "write_gists", lambda: 7)
