@@ -79,6 +79,7 @@ def test_excluded_partial_result_is_not_cached(monkeypatch):
 
 # transaction(), against a fake pool ------------------------------------------------------------------------
 
+import types  # noqa: E402
 from contextlib import contextmanager  # noqa: E402
 
 import psycopg_pool  # noqa: E402
@@ -253,3 +254,26 @@ def test_excluded_ids_reads_once_then_uses_the_cache(monkeypatch):
     errors = {}
     assert live.excluded_ids(errors) == ["u1"] and live.excluded_ids(errors) == ["u1"]
     assert len(opened) == 1 and errors == {}
+
+
+def test_pool_is_created_warm_and_checked(monkeypatch):
+    made = {}
+
+    class FakePool:
+        check_connection = staticmethod(lambda conn: None)
+
+        def __init__(self, conninfo, **kw):
+            made.update(kw)
+
+    monkeypatch.setattr(live, "ConnectionPool", FakePool)
+    monkeypatch.setattr(live, "_pool", None)
+    monkeypatch.setattr(live, "settings", types.SimpleNamespace(source_database_url="postgresql://x/y"))
+    live._get_pool()
+    assert made["min_size"] == live.POOL_MAX == made["max_size"] and made["max_idle"] == 600
+    assert made["timeout"] == 10 and made["check"] is FakePool.check_connection
+    monkeypatch.setattr(live, "_pool", None)
+
+
+def test_warm_up_never_raises_without_a_database(monkeypatch):
+    monkeypatch.setattr(live, "settings", types.SimpleNamespace(source_database_url=None))
+    live.warm_up()

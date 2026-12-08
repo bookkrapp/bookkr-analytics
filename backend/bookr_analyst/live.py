@@ -47,14 +47,26 @@ _pool: ConnectionPool | None = None
 _pool_lock = threading.Lock()
 
 
+def warm_up() -> None:
+    """Open the pool's connections in the background, so the first page doesn't pay for them (about a second each from
+    India). Never raises: an unreachable production just leaves the pool to open on first use."""
+    def go():
+        try:
+            if settings.source_database_url:
+                _get_pool()
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+    threading.Thread(target=go, name="live-pool-warmup", daemon=True).start()
+
+
 def _get_pool() -> ConnectionPool:
     global _pool
     with _pool_lock:
         if _pool is None:
             if not settings.source_database_url:
                 raise LiveUnavailable("SOURCE_DATABASE_URL is not set")
-            _pool = ConnectionPool(settings.source_database_url, min_size=0, max_size=POOL_MAX, max_idle=120,
-                                   timeout=10, kwargs={"cursor_factory": psycopg.ClientCursor},
+            _pool = ConnectionPool(settings.source_database_url, min_size=POOL_MAX, max_size=POOL_MAX, max_idle=600,
+                                   check=ConnectionPool.check_connection, timeout=10, kwargs={"cursor_factory": psycopg.ClientCursor},
                                    configure=db.configure, open=True)
         return _pool
 

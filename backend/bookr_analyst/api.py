@@ -654,6 +654,8 @@ app.include_router(friction_router)
 def _schedule():
     from .sync import run_sync
     start_daily_scheduler(run_sync)
+    from . import live
+    live.warm_up()
     # Empty database: pull the first copy in the background instead of showing an empty app.
     try:
         if settings.source_database_url and not is_synced():
@@ -679,6 +681,10 @@ app.include_router(_home_router)
 from .bookings_api import router as _bookings_router  # noqa: E402
 
 app.include_router(_bookings_router)
+
+from .chats_api import router as _chats_router  # noqa: E402
+
+app.include_router(_chats_router)
 
 
 # Static frontend ------------------------------------------------------------
