@@ -125,3 +125,13 @@ Append-only. Newest at the bottom. See `CLAUDE.md`.
 **Notes:** Branch hide-old-pages; /simplify not run (usage limit)
 
 **Files:** `backend/bookr_analyst/home_api.py`, `backend/bookr_analyst/live.py`, `backend/tests/test_home_api.py`, `backend/tests/test_live.py`, `frontend/src/App.tsx`, `frontend/src/pages/Home.tsx`, `frontend/src/pages/SessionDetail.tsx`
+
+---
+
+## 2026-12-08 12:31 IST · `live-sections`
+
+**Summary:** Task 1 (live sections): live_page helper (range 400, compared windows in parallel, read/read_parallel, 20 s cache + 503), mask_email, Bookings API: /api/bookings numbers+daily, /api/bookings/list (status groups, 50 a page), /api/bookings/{flights|hotels}/{id} detail (legs, stay, payment, wallet, webhooks, masked user, also in chat); check_live allow-list
+
+**Notes:** Branch live-sections. 167 tests green, frontend build green. Readers run read-only against production (today, 30d, a confirmed flight, a confirmed hotel, a failed flight): no section errors. /simplify skill not run (no subagents in this task): manual simplification pass instead.
+
+**Files:** `backend/bookr_analyst/api.py`, `backend/bookr_analyst/bookings_api.py`, `backend/bookr_analyst/live_page.py`, `backend/bookr_analyst/masking.py`, `backend/bookr_analyst/readers/__init__.py`, `backend/bookr_analyst/readers/booking_detail.py`, `backend/bookr_analyst/readers/bookings.py`, `backend/scripts/check_live.py`, `backend/tests/test_bookings_api.py`

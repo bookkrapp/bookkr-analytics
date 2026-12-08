@@ -34,6 +34,22 @@ def mask_text(s: str | None, max_len: int | None = None) -> str | None:
     return s
 
 
+# Bookkr gives every guest a placeholder address on this domain (AuthService); it says nothing about the person.
+GUEST_EMAIL_DOMAIN = "anonymous.bookkr.local"
+
+
+def mask_email(email: str | None) -> str | None:
+    """`a•••@gmail.com`: the first character and the domain, nothing else. None for a guest's placeholder address,
+    a missing one, or text that isn't an address."""
+    if not isinstance(email, str):
+        return None
+    local, _, domain = email.strip().rpartition("@")
+    domain = domain.lower()
+    if not local or not domain or domain == GUEST_EMAIL_DOMAIN:
+        return None
+    return f"{local[0]}•••@{domain}"
+
+
 def mask_obj(v: Any) -> Any:
     if isinstance(v, dict):
         return {k: ("[redacted]" if k in PII_KEYS else mask_obj(x)) for k, x in v.items()}

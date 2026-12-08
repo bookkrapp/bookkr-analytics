@@ -676,6 +676,10 @@ from .home_api import router as _home_router  # noqa: E402
 
 app.include_router(_home_router)
 
+from .bookings_api import router as _bookings_router  # noqa: E402
+
+app.include_router(_bookings_router)
+
 
 # Static frontend ------------------------------------------------------------
 
