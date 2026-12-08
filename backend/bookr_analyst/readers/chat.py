@@ -1,0 +1,144 @@
+"""One chat and the list of chats, read live (spec §5.14 and the Conversations list). The chat is found by its id, and
+each part reads through the id alone, so the parts can be read at the same time.
+
+Nothing personal is read: the user's email only appears in an EXISTS (the guest test), never selected. Message text
+and cards are masked (masking.py) before they leave; a card of 8 KB or more is not sent at all. Of the whole
+`metadata` only `card` is read."""
+from __future__ import annotations
+
+from .. import db, live
+from ..masking import mask_obj, mask_text
+from . import rupees_or_none, utc_iso
+from .bookings import PRODUCTS
+
+MESSAGE_LIMIT = 500
+TEXT_MAX = 4000
+CARD_MAX_BYTES = 8192
+LIST_LIMIT = 50
+YES_NO = ("any", "yes", "no")
+
+# Bookkr gives every guest a `guest_` id; an older kind has a placeholder address on this domain (masking.py).
+_GUEST = """(left(c."userId", 6) = 'guest_' OR EXISTS (SELECT 1 FROM "User" gu
+              WHERE gu.id = c."userId" AND gu.email LIKE '%@anonymous.bookkr.local'))"""
+_USER = f"""left(c."userId", 8) AS id_short, {_GUEST} AS guest"""
+_MEMBERS = """(SELECT count(DISTINCT m."userId") FROM "ChatSessionMember" m WHERE m."chatSessionId" = c.id)"""
+
+
+def read_chat(con, chat_id: str) -> dict | None:
+    """`{id, created_at, is_group, user: {id_short, guest}, members}`; None when there is no such chat. `members` is
+    the number of distinct people who have been in it."""
+    c = db.one(con, f"""SELECT c.id, {utc_iso('c."createdAt"')} AS created_at, c."isGroupChat" AS is_group,
+            {_USER}, {_MEMBERS}::int AS members
+       FROM "ChatSession" c WHERE c.id = $id""", {"id": chat_id})
+    if c is None:
+        return None
+    return {"id": c["id"], "created_at": c["created_at"], "is_group": bool(c["is_group"]),
+            "user": {"id_short": c["id_short"], "guest": bool(c["guest"])}, "members": c["members"]}
+
+
+def read_messages(con, chat_id: str) -> list[dict]:
+    """The chat's messages, oldest first, at most 500; deleted ones are left out: `[{at, role, kind, text, card_type,
+    card}]`. Text is masked and cut to 4000 characters; the card is masked, and null when its JSON is 8 KB or more."""
+    rows = db.rows(con, f"""SELECT {utc_iso('"createdAt"')} AS at, role::text AS role, kind, content,
+            metadata->'card'->>'type' AS card_type,
+            CASE WHEN length((metadata->'card')::text) < {CARD_MAX_BYTES} THEN metadata->'card' END AS card
+       FROM "Message"
+      WHERE "chatSessionId" = $id AND "deletedAt" IS NULL
+      ORDER BY "createdAt", id LIMIT {MESSAGE_LIMIT}""", {"id": chat_id}, json_cols=("card",))
+    return [{"at": r["at"], "role": r["role"], "kind": r["kind"], "text": mask_text(r["content"], TEXT_MAX),
+             "card_type": r["card_type"], "card": None if r["card"] is None else mask_obj(r["card"])} for r in rows]
+
+
+def read_searches(con, chat_id: str) -> dict:
+    """`{flights: [{at, from, to, date, return_date, adults, results}], hotels: [{at, destination, check_in,
+    check_out, results}]}`, oldest first. A flight search's results are its flight options; a hotel search's, its
+    result rows."""
+    p = {"id": chat_id}
+    flights = db.rows(con, f"""SELECT {utc_iso('r."createdAt"')} AS at, r."originCode" AS origin,
+            r."destinationCode" AS destination, to_char(r."departureDate", 'YYYY-MM-DD') AS date,
+            to_char(r."returnDate", 'YYYY-MM-DD') AS return_date, r.adults,
+            (SELECT count(*) FROM "FlightSearchResult" sr JOIN "FlightOption" o ON o."searchResultId" = sr.id
+              WHERE sr."searchRequestId" = r.id)::int AS results
+       FROM "FlightSearchRequest" r WHERE r."chatSessionId" = $id ORDER BY r."createdAt", r.id""", p)
+    hotels = db.rows(con, f"""SELECT {utc_iso('r."createdAt"')} AS at, r."destinationName" AS destination,
+            to_char(r."checkInDate", 'YYYY-MM-DD') AS check_in, to_char(r."checkOutDate", 'YYYY-MM-DD') AS check_out,
+            (SELECT count(*) FROM "HotelSearchResult" sr WHERE sr."searchRequestId" = r.id)::int AS results
+       FROM "HotelSearchRequest" r WHERE r."chatSessionId" = $id ORDER BY r."createdAt", r.id""", p)
+    return {"flights": [{"at": r["at"], "from": r["origin"], "to": r["destination"], "date": r["date"],
+                         "return_date": r["return_date"], "adults": r["adults"], "results": r["results"]}
+                        for r in flights],
+            "hotels": [{"at": r["at"], "destination": r["destination"], "check_in": r["check_in"],
+                        "check_out": r["check_out"], "results": r["results"]} for r in hotels]}
+
+
+def read_bookings(con, chat_id: str) -> list[dict]:
+    """The flights and hotels booked from this chat, oldest first: `[{product, id, status, amount_inr, created_at}]`.
+    The amount is INR only (None otherwise)."""
+    branches = [f"""SELECT '{name}' AS product, id, status::text AS status, "createdAt" AS created,
+            {utc_iso('"createdAt"')} AS created_at,
+            CASE WHEN currency = 'INR' THEN {p['price']} END AS amount
+       FROM {p['table']} WHERE "chatSessionId" = $id""" for name, p in PRODUCTS.items()]
+    rows = db.rows(con, "\n     UNION ALL\n     ".join(branches) + "\n      ORDER BY created, product, id",
+                   {"id": chat_id})
+    return [{"product": r["product"], "id": r["id"], "status": r["status"], "amount_inr": rupees_or_none(r["amount"]),
+             "created_at": r["created_at"]} for r in rows]
+
+
+def read_llm(con, chat_id: str) -> list[dict]:
+    """The chat's model calls grouped by task: `[{task, calls, failures, avg_ms}]`, busiest first."""
+    rows = db.rows(con, """SELECT task, count(*)::int AS calls,
+            count(*) FILTER (WHERE success IS NOT TRUE)::int AS failures, round(avg("latencyMs"))::int AS avg_ms
+       FROM "LlmCallLog" WHERE "chatSessionId" = $id GROUP BY task ORDER BY calls DESC, task""", {"id": chat_id})
+    return [{"task": r["task"], "calls": r["calls"], "failures": r["failures"], "avg_ms": r["avg_ms"]} for r in rows]
+
+
+def read_chat_list(con, start, end, excluded, booked: str, group: str, offset: int) -> dict:
+    """One page (50, newest first) of the chats created in the window: `{rows, total}`, a row `{id, created_at, user:
+    {id_short, guest}, messages, searches, booked, product_booked, is_group}`. `booked` and `group` are any, yes or
+    no. Booked is a confirmed flight or hotel made from the chat; group is a group chat with two or more people.
+    `messages` counts the people's messages, `searches` flight and hotel searches. The counts are grouped over the
+    page only. Chats of excluded accounts (by the chat's creator) are left out."""
+    if booked not in YES_NO or group not in YES_NO:
+        raise ValueError(f"unknown filter: {booked!r}, {group!r}")
+    flight_ok, hotel_ok = PRODUCTS["flights"]["confirmed"], PRODUCTS["hotels"]["confirmed"]
+    flight_booked = f"""EXISTS (SELECT 1 FROM "FlightBooking" f WHERE f."chatSessionId" = c.id AND {flight_ok})"""
+    hotel_booked = f"""EXISTS (SELECT 1 FROM "HotelBookingState" h WHERE h."chatSessionId" = c.id AND {hotel_ok})"""
+    is_group = f"""(c."isGroupChat" IS TRUE AND {_MEMBERS} >= 2)"""
+    # A filter is tested on every chat of the window; what is only shown is worked out for the page's 50.
+    tests = [f"({'' if flag == 'yes' else 'NOT '}{test})" for flag, test in
+             ((booked, f"({flight_booked} OR {hotel_booked})"), (group, is_group)) if flag != "any"]
+    rows = db.rows(con, f"""WITH filtered AS (
+        SELECT c.id, c."userId", c."createdAt" AS created
+          FROM "ChatSession" c
+         WHERE {live.in_window('c."createdAt"')} AND {live.not_excluded('c."userId"')}{''.join(' AND ' + t for t in tests)}
+     ),
+     page AS (
+        SELECT c.id, f.created, {utc_iso('c."createdAt"')} AS created_at, {_USER}, {is_group} AS is_group,
+               {flight_booked} AS flight_booked, {hotel_booked} AS hotel_booked
+          FROM (SELECT * FROM filtered ORDER BY created DESC, id LIMIT {LIST_LIMIT} OFFSET $offset) f
+          JOIN "ChatSession" c ON c.id = f.id
+     ),
+     msgs AS (SELECT "chatSessionId" AS id, count(*)::int AS n FROM "Message"
+               WHERE "chatSessionId" IN (SELECT id FROM page) AND role::text = 'USER' AND "deletedAt" IS NULL
+               GROUP BY 1),
+     fs AS (SELECT "chatSessionId" AS id, count(*)::int AS n FROM "FlightSearchRequest"
+             WHERE "chatSessionId" IN (SELECT id FROM page) GROUP BY 1),
+     hs AS (SELECT "chatSessionId" AS id, count(*)::int AS n FROM "HotelSearchRequest"
+             WHERE "chatSessionId" IN (SELECT id FROM page) GROUP BY 1)
+     SELECT t.total, page.*, coalesce(msgs.n, 0) AS messages, coalesce(fs.n, 0) + coalesce(hs.n, 0) AS searches
+       FROM (SELECT count(*)::int AS total FROM filtered) t
+       LEFT JOIN page ON TRUE
+       LEFT JOIN msgs ON msgs.id = page.id
+       LEFT JOIN fs ON fs.id = page.id
+       LEFT JOIN hs ON hs.id = page.id
+      ORDER BY page.created DESC, page.id""",
+                  {"start": start, "end": end, "excluded": excluded, "offset": offset})
+    return {"rows": [_list_row(r) for r in rows if r["id"] is not None], "total": rows[0]["total"] if rows else 0}
+
+
+def _list_row(r: dict) -> dict:
+    flight, hotel = bool(r["flight_booked"]), bool(r["hotel_booked"])
+    return {"id": r["id"], "created_at": r["created_at"], "user": {"id_short": r["id_short"], "guest": bool(r["guest"])},
+            "messages": r["messages"], "searches": r["searches"], "booked": flight or hotel,
+            "product_booked": "both" if flight and hotel else "flights" if flight else "hotels" if hotel else None,
+            "is_group": bool(r["is_group"])}
