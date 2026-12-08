@@ -1,7 +1,7 @@
 import plistlib
 import sys
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -12,18 +12,27 @@ import run_friction as job  # noqa: E402
 TODAY = date(2026, 12, 8)
 
 
-def test_missing_days_oldest_first_capped():
-    analysed = {date(2026, 12, 6)}
-    days = job.missing_days(analysed, TODAY, 5, since=date(2026, 1, 1))
-    assert days == [date(2026, 12, 3), date(2026, 12, 4), date(2026, 12, 5), date(2026, 12, 7)]
-    assert TODAY not in days  # yesterday is the newest
-    assert job.missing_days(set(), TODAY, 5, since=date(2026, 1, 1))[-1] == date(2026, 12, 7)
+def test_days_since_last_run_and_always_the_last_three():
+    """Wed 9 Dec: 7 Dec was the last day analysed, so the run takes the last 3 days (6-8 Dec) less 7 Dec; the older
+    gaps are left alone."""
+    analysed = {date(2026, 11, 20), date(2026, 12, 7)}
+    wed = date(2026, 12, 9)
+    assert job.days_to_run(analysed, wed, 3, 7, since=date(2026, 1, 1)) == [date(2026, 12, 6), date(2026, 12, 8)]
+    # Saturday after a Wednesday run that analysed up to Tuesday: Wed, Thu, Fri
+    sat = date(2026, 12, 12)
+    assert job.days_to_run({date(2026, 12, 8)}, sat, 3, 7, since=date(2026, 1, 1)) == [
+        date(2026, 12, 9), date(2026, 12, 10), date(2026, 12, 11)]
+    # a missed run: every day since the last one, at most the cap, yesterday the newest
+    assert job.days_to_run({date(2026, 12, 1)}, sat, 3, 7, since=date(2026, 1, 1)) == [
+        date(2026, 12, 5) + timedelta(days=n) for n in range(7)]
+    assert job.days_to_run(set(), sat, 3, 7, since=date(2026, 1, 1))[-1] == date(2026, 12, 11)
+    assert job.days_to_run({date(2026, 12, 11), date(2026, 12, 10), date(2026, 12, 9)}, sat, 3, 7,
+                           since=date(2026, 1, 1)) == []
 
 
-def test_missing_days_respects_sync_since():
-    days = job.missing_days(set(), TODAY, 30, since=date(2026, 12, 5))
-    assert days == [date(2026, 12, 5), date(2026, 12, 6), date(2026, 12, 7)]
-    assert job.missing_days(set(), TODAY, 30, since=date(2026, 12, 8)) == []
+def test_days_to_run_respects_sync_since():
+    assert job.days_to_run(set(), TODAY, 3, 7, since=date(2026, 12, 6)) == [date(2026, 12, 6), date(2026, 12, 7)]
+    assert job.days_to_run(set(), TODAY, 3, 7, since=date(2026, 12, 8)) == []
 
 
 def test_lock_prevents_second_run(tmp_path):
@@ -37,7 +46,7 @@ def test_lock_prevents_second_run(tmp_path):
 
 
 def test_plist_has_one_entry_per_day(tmp_path):
-    cfg = {"days": ["mon", "wed", "fri"], "time": "02:30", "max_days": 7, "lookback_days": 30}
+    cfg = {"days": ["mon", "wed", "fri"], "time": "02:30", "max_days": 7, "recent_days": 3}
     data = inst.build_plist(cfg, python="/venv/bin/python", script="/repo/backend/scripts/run_friction.py",
                             workdir="/repo/backend", log="/repo/data/logs/friction-job.log")
     out = tmp_path / "x.plist"
@@ -48,7 +57,9 @@ def test_plist_has_one_entry_per_day(tmp_path):
         {"Weekday": 3, "Hour": 2, "Minute": 30},
         {"Weekday": 5, "Hour": 2, "Minute": 30},
     ]
-    assert back["ProgramArguments"] == ["/venv/bin/python", "/repo/backend/scripts/run_friction.py"]
+    # kept awake until the run ends
+    assert back["ProgramArguments"] == ["/usr/bin/caffeinate", "-i", "-s", "/venv/bin/python",
+                                        "/repo/backend/scripts/run_friction.py"]
     assert back["WorkingDirectory"] == "/repo/backend"
     assert back["StandardOutPath"] == back["StandardErrorPath"] == "/repo/data/logs/friction-job.log"
     assert back["Label"] == "com.bookkr.analyst.friction"
@@ -56,7 +67,8 @@ def test_plist_has_one_entry_per_day(tmp_path):
 
 def test_schedule_file_is_valid():
     cfg = inst.load_schedule(Path(__file__).resolve().parents[2] / "config" / "friction_schedule.json")
-    assert cfg["max_days"] >= 1 and cfg["days"]
+    assert cfg["max_days"] >= cfg["recent_days"] >= 1 and cfg["days"]
+    assert "lookback_days" not in cfg   # replaced by recent_days
 
 
 def test_plist_has_path_and_claude_cli():
@@ -74,7 +86,7 @@ def _fake_pipeline(monkeypatch, tmp_path, days, calls, fail=()):
     monkeypatch.setattr(job, "LOCK", tmp_path / "l.lock")
     monkeypatch.setattr(job, "SCHEDULE", tmp_path / "none.json")
     monkeypatch.setattr(job, "analysed_days", lambda read_only=False: set())
-    monkeypatch.setattr(job, "missing_days", lambda *a, **k: days)
+    monkeypatch.setattr(job, "days_to_run", lambda *a, **k: days)
     monkeypatch.setattr(job, "cli_available", lambda: True)
     monkeypatch.setattr(sync, "run_sync", lambda: {"duration_s": 0})
 
