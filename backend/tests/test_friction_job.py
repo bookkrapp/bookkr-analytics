@@ -59,7 +59,7 @@ def test_plist_has_one_entry_per_day(tmp_path):
     ]
     # kept awake until the run ends
     assert back["ProgramArguments"] == ["/usr/bin/caffeinate", "-i", "-s", "/venv/bin/python",
-                                        "/repo/backend/scripts/run_friction.py"]
+                                        "/repo/backend/scripts/run_friction.py", "--self-update"]
     assert back["WorkingDirectory"] == "/repo/backend"
     assert back["StandardOutPath"] == back["StandardErrorPath"] == "/repo/data/logs/friction-job.log"
     assert back["Label"] == "com.bookkr.analyst.friction"
@@ -156,3 +156,90 @@ def test_dry_run_missing_schema_means_none_analysed(monkeypatch):
 
     monkeypatch.setattr(db, "session", fake_session)
     assert job.analysed_days(read_only=True) == set()
+
+
+# --- the job's own clone: macOS keeps background jobs out of ~/Desktop, where the checkout lives ---
+
+def _fake_git(calls, heads=(), fail_on=None, changed=""):
+    """A subprocess.run stand-in: records each command, answers rev-parse with `heads` in turn."""
+    heads = list(heads)
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        if fail_on and fail_on in cmd:
+            raise job.subprocess.CalledProcessError(1, cmd, stderr="fatal: could not read from remote")
+        out = heads.pop(0) if "rev-parse" in cmd else changed if "diff" in cmd else ""
+        return job.subprocess.CompletedProcess(cmd, 0, stdout=out + "\n", stderr="")
+    return run
+
+
+def test_self_update_without_new_code_does_not_restart(tmp_path):
+    calls = []
+    assert job.self_update(tmp_path, _fake_git(calls, ["a" * 40, "a" * 40])) is False
+    assert any("pull" in c for c in calls) and not any("pip" in c for c in calls)
+
+
+def test_self_update_with_new_code_restarts_and_installs_changed_requirements(tmp_path):
+    calls = []
+    assert job.self_update(tmp_path, _fake_git(calls, ["a" * 40, "b" * 40])) is True
+    assert not any("pip" in c for c in calls)            # requirements unchanged: no install
+    calls = []
+    assert job.self_update(tmp_path, _fake_git(calls, ["a" * 40, "b" * 40], changed="backend/requirements.txt")) is True
+    assert any("pip" in c for c in calls)
+
+
+def test_self_update_failure_runs_the_current_code(tmp_path, capsys):
+    assert job.self_update(tmp_path, _fake_git([], ["a" * 40], fail_on="pull")) is False
+    assert "could not update the code" in capsys.readouterr().out
+
+
+def test_main_restarts_on_new_code_without_the_flag(monkeypatch):
+    monkeypatch.setattr(job, "self_update", lambda: True)
+
+    class Restarted(Exception):
+        pass
+
+    def execv(path, args):
+        raise Restarted(args)
+    monkeypatch.setattr(job.os, "execv", execv)
+    try:
+        job.main(["--self-update", "--dry-run"])
+        raise AssertionError("main did not restart")
+    except Restarted as e:
+        args = e.args[0]
+    assert args[1].endswith("run_friction.py") and args[2:] == ["--dry-run"]
+
+
+def test_lock_is_shared_and_outside_the_checkout():
+    assert job.ROOT not in job.LOCK.parents and inst.RUNTIME not in job.LOCK.parents
+
+
+def test_prepare_runtime_clones_once_then_updates(tmp_path):
+    root, runtime = tmp_path / "checkout", tmp_path / "home" / "runtime"
+    root.mkdir()
+    (root / ".env").write_text("ANALYST_DATABASE_URL=x\n")
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        if cmd[:2] == ["git", "clone"]:
+            (runtime / ".git").mkdir(parents=True)
+        if "venv" in cmd:
+            py = runtime / "backend" / ".venv" / "bin" / "python"
+            py.parent.mkdir(parents=True)
+            py.touch()
+        return inst.subprocess.CompletedProcess(cmd, 0, stdout="https://github.com/o/r.git\n", stderr="")
+
+    py = inst.prepare_runtime(root, runtime, run)
+    assert py == str(runtime / "backend" / ".venv" / "bin" / "python")
+    assert ["git", "clone", "--quiet", "--branch", "main", "https://github.com/o/r.git", str(runtime)] in calls
+    env = runtime / ".env"
+    assert env.read_text() == "ANALYST_DATABASE_URL=x\n" and env.stat().st_mode & 0o777 == 0o600
+    assert any("venv" in c for c in calls) and any("pip" in c for c in calls)
+
+    calls.clear()
+    (root / ".env").write_text("ANALYST_DATABASE_URL=y\n")
+    inst.prepare_runtime(root, runtime, run)
+    assert not any("clone" in c or "venv" in c for c in calls)
+    assert ["git", "-C", str(runtime), "pull", "--ff-only", "--quiet", "origin", "main"] in calls
+    assert env.read_text() == "ANALYST_DATABASE_URL=y\n"   # an edited .env is copied again

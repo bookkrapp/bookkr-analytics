@@ -7,18 +7,21 @@ Each run takes every IST day after the newest one analysed, and always the last 
 at most `max_days` (7) of them. Older gaps are left alone, since those issues may be fixed by now. A chat belongs to
 the day of its last user message and is judged once (friction.analysed_chats); later runs skip it.
 
-Started by launchd (see install_friction_job.py). Runs the judge through the Claude Code CLI login, never an
-API key, then groups issues, writes briefs and refreshes the RAG pack. Results go to the shared analyst
-database, so they show on UAT when the run ends.
+Started by launchd (see install_friction_job.py) from the job's own clone, ~/.bookkr-analyst/bookkr-analytics:
+macOS does not let background jobs read ~/Desktop, where the working checkout lives. With --self-update (the
+launchd job passes it) the clone is first brought to origin/main, so a run always uses the merged code. Runs the
+judge through the Claude Code CLI login, never an API key, then groups issues, writes briefs and refreshes the
+RAG pack. Results go to the shared analyst database, so they show on UAT when the run ends.
 
 A day counts as analysed when `friction.runs` has a row with mode 'llm' and status 'done' for that IST day.
 Exit codes: 0 ok (or nothing to do / already running), 1 a day failed, 2 Claude CLI or database unavailable.
-Output goes to stdout; launchd writes it to data/logs/friction-job.log.
+Output goes to stdout; launchd writes it to the checkout's data/logs/friction-job.log.
 """
 import argparse
 import fcntl
 import json
 import os
+import subprocess
 import sys
 import time
 from contextlib import contextmanager
@@ -28,7 +31,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-LOCK = ROOT / "data" / "friction-job.lock"
+# one lock for the launchd job's clone and a run started by hand from the checkout
+LOCK = Path.home() / ".bookkr-analyst" / "friction-job.lock"
 SCHEDULE = ROOT / "config" / "friction_schedule.json"
 
 
@@ -44,6 +48,31 @@ def days_to_run(analysed: set[date], today: date, recent: int, cap: int, since: 
     first = max(first, oldest, since or oldest)
     days = (first + timedelta(days=n) for n in range((today - first).days))
     return [d for d in days if d not in analysed]
+
+
+def self_update(root: Path = ROOT, run=subprocess.run) -> bool:
+    """Bring this clone to origin/main. True if the code changed (the caller restarts on it); requirements are
+    installed again when they changed. A failure (offline, no credentials) is logged and the run goes on with the
+    code it has."""
+    def git(*args: str) -> str:
+        return run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=120, check=True,
+                   env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}).stdout.strip()
+
+    before = ""
+    try:
+        before = git("rev-parse", "HEAD")
+        git("pull", "--ff-only", "--quiet", "origin", "main")
+        after = git("rev-parse", "HEAD")
+        if after != before and git("diff", "--name-only", before, after, "--", "backend/requirements.txt"):
+            run([sys.executable, "-m", "pip", "install", "--quiet", "-r", str(root / "backend" / "requirements.txt")],
+                capture_output=True, text=True, timeout=900, check=True)
+    except (subprocess.SubprocessError, OSError) as e:
+        detail = (getattr(e, "stderr", None) or str(e)).strip().splitlines()
+        log(f"warning: could not update the code ({detail[-1] if detail else type(e).__name__}); "
+            f"running {before[:7] or 'the current version'}")
+        return False
+    log(f"code updated {before[:7]} -> {after[:7]}" if after != before else f"code up to date at {after[:7]}")
+    return after != before
 
 
 @contextmanager
@@ -103,7 +132,11 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--dry-run", action="store_true", help="Print the missing days and exit; no sync, no judging")
     ap.add_argument("--max-days", type=int, default=None, help="Cap on days per run (default: from the schedule file)")
+    ap.add_argument("--self-update", action="store_true", help="Bring this clone to origin/main first (launchd job)")
     a = ap.parse_args(argv)
+    if a.self_update and self_update():   # start again on the new code, without the flag
+        rest = [x for x in (sys.argv[1:] if argv is None else argv) if x != "--self-update"]
+        os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), *rest])
 
     cfg = json.loads(SCHEDULE.read_text()) if SCHEDULE.exists() else {}
     max_days = a.max_days or int(cfg.get("max_days", 7))
