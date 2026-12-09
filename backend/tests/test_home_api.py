@@ -60,7 +60,7 @@ def env(monkeypatch):
     def is_prev(args):
         return args[0] == parse_range("7d", None, None, NOW).prev_start or args[0] == parse_range("today", None, None, NOW).prev_start
 
-    def flight(n): return {"confirmed": n}
+    def flight(n): return {"confirmed": n, "gbv": 1000.5 * n, "wallet": 100.0, "cancelled": 1, "failed": 0}
     monkeypatch.setattr(home_api, "read_products", s.make("products", lambda a: {
         "flights": flight(2 if is_prev(a) else 3), "hotels": flight(1)}))
     monkeypatch.setattr(home_api, "read_daily", s.make("daily", lambda a: [{"day": "2026-12-06", "flights": 1, "hotels": 0, "signups": 2}]))
@@ -88,6 +88,11 @@ def test_home_compares_with_previous_window(env):
     assert r.status_code == 200
     body = r.json()
     assert body["bookings"]["flights"]["confirmed"] == {"value": 3, "prev": 2, "change": "+50%"}
+    # flights and hotels together: 3 + 1 now, 2 + 1 before; card/UPI is GBV less the wallet
+    total = body["bookings"]["all"]
+    assert total["confirmed"] == {"value": 4, "prev": 3, "change": "+33%"}
+    assert total["gbv"]["value"] == 4002.0 and total["wallet"]["value"] == 200.0 and total["card"]["value"] == 3802.0
+    assert total["cancelled"]["value"] == 2
     rng = parse_range("7d", None, None, NOW)
     assert env.calls["products"] == [(rng.start, rng.end, ["u1"]), (rng.prev_start, rng.prev_end, ["u1"])]
     assert env.calls["active"][0][0] == NOW - home_api.ACTIVE_WINDOW
@@ -161,7 +166,7 @@ def test_bad_range_400(env):
     assert r.status_code == 400 and r.json() == {"detail": "Unknown range"}
 
 
-def test_cached_for_20_seconds(env):
+def test_cached_for_a_few_seconds(env):
     env.client.get("/api/home?range=7d")
     env.client.get("/api/home?range=7d")
     assert len(env.calls["raised"]) == 2  # current + previous, once

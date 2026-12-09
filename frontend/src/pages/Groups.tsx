@@ -123,6 +123,7 @@ export default function Groups() {
       <div className="kpis">
         {kpi("Groups formed", "formed")}
         {kpi("Members joined", "members_joined", "not counting the creator")}
+        {kpi("Active members", "active_members", "people who wrote in a group")}
         {kpi("Messages from people", "people_messages")}
         {kpi("Bookkr replies", "bookkr_replies")}
         {kpi("Trip plans", "plans")}

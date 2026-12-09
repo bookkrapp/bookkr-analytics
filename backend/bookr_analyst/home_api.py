@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from . import live
 from .ranges import Range, RangeError, compare_numbers, parse_range
+from .readers import rupees
 from .readers.bookings import read_daily, read_products
 from .readers.funnel import read_headline
 from .readers.groups import read_group_pulse
@@ -25,6 +26,8 @@ from .readers.users import (ACTIVE_WINDOW, CLOCK_AHEAD, read_active_people, read
                             read_signups_7d, read_user_counts)
 
 router = APIRouter(prefix="/api")
+# Under the shortest live-update interval Home offers (20 s), so every update reads new numbers.
+HOME_TTL_S = 15
 
 
 def utcnow() -> datetime:
@@ -65,6 +68,17 @@ def _read_now(now: datetime, ids) -> tuple[dict, dict[str, str]]:
     return out, errors
 
 
+def _with_total(b: dict | None) -> dict | None:
+    """The products plus `all`, flights and hotels together: confirmed, GBV, how it was paid, cancelled and failed."""
+    if b is None:
+        return None
+    f, h = b["flights"], b["hotels"]
+    gbv, wallet = rupees(f["gbv"] + h["gbv"]), rupees(f["wallet"] + h["wallet"])
+    return {**b, "all": {"confirmed": f["confirmed"] + h["confirmed"], "gbv": gbv, "card": rupees(gbv - wallet),
+                         "wallet": wallet, "cancelled": f["cancelled"] + h["cancelled"],
+                         "failed": f["failed"] + h["failed"]}}
+
+
 def _compare(cur, prev, reached_of=None):
     return None if cur is None else compare_numbers(cur, prev, reached_of)
 
@@ -75,7 +89,7 @@ def _compute(r: Range, now: datetime) -> dict:
     with ThreadPoolExecutor(max_workers=3) as pool:
         cur_job = pool.submit(_read_window, r.start, r.end, ids, r.preset not in ("today", "yesterday"))
         prev_job = pool.submit(_read_window, r.prev_start, r.prev_end, ids, False)
-        now_job = pool.submit(live.cached, "home:now", live.NUMBERS_TTL_S, lambda: _read_now(now, ids))
+        now_job = pool.submit(live.cached, "home:now", HOME_TTL_S, lambda: _read_now(now, ids))
         (cur, cur_errors), (prev, prev_errors), (now_block, now_errors) = (
             cur_job.result(), prev_job.result(), now_job.result())
     errors.update(cur_errors)
@@ -107,7 +121,7 @@ def _compute(r: Range, now: datetime) -> dict:
                   "to": r.key.split(":")[2] if r.preset == "custom" else None},
         "read_at": now.isoformat(timespec="seconds") + "Z",
         "excluded_accounts": len(ids),
-        "bookings": _compare(cur["bookings"], prev["bookings"], r.reached_of),
+        "bookings": _compare(_with_total(cur["bookings"]), _with_total(prev["bookings"]), r.reached_of),
         "signups": signups,
         "support": _compare(cur["support"], prev["support"], r.reached_of),
         "payments": _compare(cur["payments"], prev["payments"], r.reached_of),
@@ -138,6 +152,6 @@ def home(range: str | None = None, frm: str | None = Query(None, alias="from"), 
         return out
 
     try:
-        return live.cached(f"home:{r.key}", live.NUMBERS_TTL_S, compute)
+        return live.cached(f"home:{r.key}", HOME_TTL_S, compute)
     except live.LiveUnavailable as e:
         raise HTTPException(503, str(e)) from None

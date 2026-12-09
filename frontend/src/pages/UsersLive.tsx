@@ -8,6 +8,7 @@ import type { Cmp } from "../components";
 import { useFilters } from "../filters";
 import { fmtDateTime, fmtINR, fmtISTClock, fmtNum } from "../format";
 import { PageHeader, useSub } from "../nav";
+import { SignupsWeek } from "./signupsWeek";
 
 const val = (c: Cmp) => c?.value ?? 0;
 const pct = (n: number, d: number) => (d ? `${Math.round((100 * n) / d)}%` : "—");
@@ -71,6 +72,7 @@ function Signups() {
                     fmt={fmtNum} sub={d.last_30_min == null ? "Couldn't read this" : <span className="now-tag">now</span>} />
             </div>
           </div>
+          <SignupsWeek rows={d.signups_7d} why={e.signups_7d} />
           <Section title="Accounts and guests per day" data={d.daily} why={e.daily}>
             {d.daily?.length >= 2
               ? <TimeLines data={d.daily} x="day" height={220} series={[

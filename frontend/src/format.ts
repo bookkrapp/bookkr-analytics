@@ -32,6 +32,11 @@ export function fmtDate(s?: string | null) {
   const d = new Date(s.length <= 10 ? s + "T00:00:00" : s.replace(" ", "T"));
   return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
 }
+/** "Mon 7" for an IST day ("2026-12-07"), as a chart's day label. */
+export function fmtWeekday(s?: string | null) {
+  if (!s) return "—";
+  return new Date(s + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric" });
+}
 export function fmtTime(s?: string | null) {
   if (!s) return "";
   const d = new Date(s.replace(" ", "T"));
