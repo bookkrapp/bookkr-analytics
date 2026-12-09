@@ -1,7 +1,7 @@
 // Bookings › Payments: Razorpay attempts, success rate, reasons and refunds (GET /api/bookings/payments and /payments/list).
 import { useState } from "react";
 import { isFor, useApi } from "../api";
-import { Card, ErrorBox, KpiC, Loading, Pager, Table, TimeLines } from "../components";
+import { BrokenKpi, Card, ErrorBox, KpiC, Loading, Pager, Table, TimeLines } from "../components";
 import { useFilters } from "../filters";
 import { fmtINR, fmtIST, fmtNum } from "../format";
 import { Chips } from "./bookingsShared";
@@ -29,6 +29,11 @@ export default function PaymentsTab({ openDetail }: { openDetail: (product: stri
   else if (data) {
     const n = data.numbers, errs: Record<string, string> = data.errors ?? {};
     const bm = n?.by_method ?? {};
+    const rf = data.refunds;
+    // money given back in the range (failed refunds left out), compared like the numbers
+    const refunded = rf
+      ? <KpiC label="Refunded" n={rf.inr} fmt={fmtINR} sub={`${fmtNum(rf.count?.value)} refunds`} />
+      : <BrokenKpi label="Refunded" why={errs.refunds} />;
     const chart = data.daily && data.daily.length >= 2 ? data.daily : null;
     top = (
       <>
@@ -40,6 +45,7 @@ export default function PaymentsTab({ openDetail }: { openDetail: (product: stri
               <KpiC label="Succeeded" n={n.succeeded} fmt={fmtNum} />
               <KpiC label="Failed" n={n.failed} fmt={fmtNum} />
               <KpiC label="Pending" n={n.pending} fmt={fmtNum} />
+              {refunded}
             </div>
             <Card title="By method" right={<span className="muted small">click a row to filter the attempts</span>}>
               <Table cards rows={Object.entries(bm).map(([k, v]: [string, any]) => ({ id: k, method: k, ...v }))}
@@ -62,11 +68,12 @@ export default function PaymentsTab({ openDetail }: { openDetail: (product: stri
             )}
           </Card>
           <Card title="Refunds">
-            {data.refunds == null ? <div className="muted">Couldn't read this</div> : (
+            {rf == null ? <div className="muted">Couldn't read this</div> : (
               <>
-                <div>{fmtNum(data.refunds.count)} refunds · {fmtINR(data.refunds.inr)}</div>
+                <div>{fmtNum(rf.count?.value)} refunds · {fmtINR(rf.inr?.value)} given back</div>
                 <div className="muted small">
-                  {Object.entries(data.refunds.by_status ?? {}).map(([k, v]) => `${k.toLowerCase()} ${v}`).join(" · ") || "—"}
+                  {Object.entries(rf.by_status ?? {}).map(([k, v]: [string, any]) => `${k.toLowerCase()} ${fmtNum(v?.value)}`).join(" · ") || "—"}
+                  {rf.by_status?.FAILED?.value ? " · failed refunds gave nothing back" : ""}
                 </div>
               </>
             )}

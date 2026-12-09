@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from bookr_analyst import db
-from bookr_analyst.readers import bookings, payments, support, users
+from bookr_analyst.readers import bookings, groups, payments, support, users
 
 NOW = datetime(2026, 12, 7, 6, 30)
 START, END = datetime(2026, 12, 6, 18, 30), datetime(2026, 12, 7, 6, 30)
@@ -49,6 +49,8 @@ CALLS = {
     "support_now": lambda c: support.read_support_now(c, NOW, EX),
     "paid_not_booked": lambda c: payments.read_paid_not_booked(c, NOW, EX),
     "stuck": lambda c: payments.read_stuck(c, NOW, EX),
+    "signups_7d": lambda c: users.read_signups_7d(c, NOW, EX),
+    "group_pulse": lambda c: groups.read_group_pulse(c, START, END, EX),
 }
 
 P = {"confirmed": 0, "with_wallet": 0, "not_inr": 0, "inr_confirmed": 0, "gbv": 0, "wallet": 0, "cancelled": 0,
@@ -63,6 +65,8 @@ EMPTY = {
     "support_now": {"open": 0, "awaiting": 0, "high": 0, "medium": 0, "low": 0, "oldest_wait_min": None, "over_24h": 0},
     "paid_not_booked": [],
     "stuck": [],
+    "signups_7d": [],
+    "group_pulse": {"formed": 0, "active_members": 0},
 }
 NO_CHANGE = {"value": 0, "prev": 0, "change": None}
 EMPTY["user_counts"] = {a: {"today": 0, "yesterday": 0, "week": NO_CHANGE} for a in ("accounts", "guests")}
@@ -154,8 +158,10 @@ def test_paid_not_booked_without_an_amount_is_zero_rupees():
 
 
 def test_daily_covers_the_ist_days_and_returns_rows():
-    con = FakeCon(lambda sql: (["day", "flights", "hotels", "signups"], [("2026-12-07", 3, 1, 2)]))
-    assert bookings.read_daily(con, START, END, EX) == [{"day": "2026-12-07", "flights": 3, "hotels": 1, "signups": 2}]
+    con = FakeCon(lambda sql: (["day", "flights", "hotels", "signups", "gbv"], [("2026-12-07", 3, 1, 2, 1500.555)]))
+    # gbv is flights and hotels together, to the paisa
+    assert bookings.read_daily(con, START, END, EX) == [
+        {"day": "2026-12-07", "flights": 3, "hotels": 1, "signups": 2, "gbv": 1500.56}]
     sql = con.sent[0][0]
     assert "generate_series" in sql and "interval '1 microsecond'" in sql and "ops.accounts_created" in sql
 
@@ -216,3 +222,23 @@ def test_check_live_readers_without_url_exits_2():
     r = subprocess.run([sys.executable, str(script), "--readers"], capture_output=True, text=True, env=env,
                        cwd=script.parents[1])
     assert r.returncode == 2 and "SOURCE_DATABASE_URL is not set" in r.stderr and r.stdout == ""
+
+
+def test_signups_7d_is_the_last_seven_ist_days():
+    con = FakeCon()
+    users.read_signups_7d(con, NOW, EX)
+    params = con.sent[0][1]
+    # NOW is 12:00 IST on 7 Dec: from 1 Dec 00:00 IST (30 Nov 18:30 UTC) to now
+    assert params["start"] == datetime(2026, 11, 30, 18, 30) and params["end"] == NOW
+    rows = [(f"2026-12-0{d}", d) for d in range(1, 8)]
+    out = users.read_signups_7d(FakeCon(lambda sql: (["day", "signups"], rows)), NOW, EX)
+    assert out[0] == {"day": "2026-12-01", "signups": 1} and len(out) == 7
+
+
+def test_group_active_members_leave_out_excluded_people():
+    con = FakeCon()
+    groups.read_group_pulse(con, START, END, EX)
+    sql = con.sent[0][0]
+    assert 'count(DISTINCT "userId") FILTER (WHERE role::text = \'USER\' AND NOT ("userId" = ANY($excluded::text[])))' in sql
+    con = FakeCon(lambda q: (["formed", "active_members"], [(2, 5)]))
+    assert groups.read_group_pulse(con, START, END, EX) == {"formed": 2, "active_members": 5}

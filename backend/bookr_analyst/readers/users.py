@@ -3,7 +3,8 @@ metrics.js readLiveUsers). `User.email`, `passwordHash` and `phone` are only tes
 from datetime import timedelta
 
 from .. import db, live
-from ..ranges import compare_numbers, parse_range
+from ..ranges import DAY, compare_numbers, parse_range
+from .bookings import _DAYS, SIGNUPS_PER_DAY
 
 ACTIVE_WINDOW = timedelta(minutes=5)
 # A device clock up to 5 minutes fast is kept as sent, so "now" allows that much ahead.
@@ -54,6 +55,22 @@ def read_signups(con, start, end, excluded) -> dict:
         {"start": start, "end": end, "excluded": excluded},
     )
     return {"accounts": r["n"] if r else 0}
+
+
+def read_signups_7d(con, now, excluded) -> list[dict]:
+    """New accounts per IST day for the last 7 days, today included, whatever range the page shows (TV Stats' "daily
+    joins"): `[{day, signups}]`, zeros included, counted as read_signups counts them."""
+    start = parse_range("today", None, None, now).start - 6 * DAY
+    rows = db.rows(
+        con,
+        f"""WITH {_DAYS},
+     s AS ({SIGNUPS_PER_DAY})
+     SELECT to_char(days.day, 'YYYY-MM-DD') AS day, coalesce(s.n, 0) AS signups
+       FROM days LEFT JOIN s ON s.day = days.day
+      ORDER BY days.day""",
+        {"start": start, "end": now, "excluded": excluded},
+    )
+    return [{"day": r["day"], "signups": r["signups"]} for r in rows]
 
 
 def read_signup_methods(con, start, end, excluded) -> dict:

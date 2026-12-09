@@ -60,13 +60,22 @@ type Filters = {
 
 const Ctx = createContext<Filters | null>(null);
 
-function load<T>(key: string, fallback: T): T {
+export function load<T>(key: string, fallback: T): T {
   try {
     const v = localStorage.getItem(key);
     return v === null ? fallback : (JSON.parse(v) as T);
   } catch {
     return fallback;
   }
+}
+
+/** A choice kept in this browser (JSON under `key`), `fallback` until one is made. */
+export function useStored<T>(key: string, fallback: T): [T, (v: T) => void] {
+  const [value, set] = useState<T>(() => load(key, fallback));
+  return [value, (v: T) => {
+    set(v);
+    try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage off: kept for this visit only */ }
+  }];
 }
 
 const fmtDay = (d: string) => (d ? new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short" }) : "?");

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { apiFetch, clearApiCache, getJSON } from "./api";
-import { PRESETS, useFilters } from "./filters";
+import { PRESETS, useFilters, useStored } from "./filters";
 import { NAV, NAV_NEW } from "./nav";
 import Login from "./pages/Login";
 import Overview from "./pages/Overview";
@@ -209,14 +209,21 @@ export default function App() {
 function Shell({ login, onLogout }: { login: boolean; onLogout: () => void }) {
   const loc = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  // Narrow screens open the menu over the page (menuOpen); wider ones show it beside the page or hide it (kept).
+  // CSS shows the buttons for the screen's width.
+  const [sidebarHidden, setSidebarHidden] = useStored("ba.sidebarHidden", false);
   useEffect(() => setMenuOpen(false), [loc.pathname]);
   const old = isOldPath(loc.pathname);
   const toHome = <Navigate to={{ pathname: "/home", search: loc.search }} replace />;
   return (
-    <div className={`shell${menuOpen ? " menu-open" : ""}`}>
+    <div className={`shell${menuOpen ? " menu-open" : ""}${sidebarHidden ? " sidebar-hidden" : ""}`}>
       <aside className="sidebar">
         <div className="brand">
-          Bookr Analyst<small>Internal analytics</small>
+          <span>Bookr Analyst<small>Internal analytics</small></span>
+          <button type="button" className="menu-hide wide" title="Hide the menu" aria-label="Hide the menu"
+                  onClick={() => setSidebarHidden(true)}>«</button>
+          <button type="button" className="menu-hide narrow" title="Close the menu" aria-label="Close the menu"
+                  onClick={() => setMenuOpen(false)}>«</button>
         </div>
         <nav className="nav" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setMenuOpen(false); }}>
           {NAV_NEW.map((s) => {
@@ -263,6 +270,7 @@ function Shell({ login, onLogout }: { login: boolean; onLogout: () => void }) {
         <header className="topbar">
           <div className="controls">
             <button className="btn menu-btn" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen}>☰ Menu</button>
+            <button className="btn menu-show" onClick={() => setSidebarHidden(false)} aria-expanded={false}>☰ Menu</button>
             {!noRangeBar(loc.pathname) && <RangePicker />}
           </div>
           {old && <SyncStatus />}

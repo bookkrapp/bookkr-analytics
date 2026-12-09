@@ -73,31 +73,41 @@ _DAYS = """days AS (
      )"""
 
 
+def with_card(p: dict) -> dict:
+    """A product's numbers (or flights and hotels together) plus the card/UPI part: GBV less the wallet."""
+    return {**p, "card": rupees(p["gbv"] - p["wallet"])}
+
+
+# New accounts per IST day in the window, `(day, n)` (guests and deleted accounts left out, as read_signups).
+SIGNUPS_PER_DAY = f"""SELECT {ist_day('created_at')} AS day, count(*)::int AS n
+         FROM ops.accounts_created($start::timestamp, $end::timestamp)
+        WHERE {live.not_excluded('user_id')}
+        GROUP BY 1"""
+
+
+def _per_day(name: str) -> str:
+    """A product's confirmed bookings per IST day in the window, `(day, n, gbv)`: GBV in INR only, the wallet's share
+    included."""
+    p = PRODUCTS[name]
+    return f"""SELECT {ist_day('"createdAt"')} AS day, count(*)::int AS n,
+              coalesce(sum({p['price']}) FILTER (WHERE currency = 'INR'), 0) AS gbv
+         FROM {p['table']}
+        WHERE {p['confirmed']} AND {live.in_window()} AND {live.not_excluded('"userId"')}
+        GROUP BY 1"""
+
+
 def read_daily(con, start, end, excluded) -> list[dict]:
-    """One row per IST day from `start` to `end`, zeros included: confirmed flights, confirmed hotels, new accounts."""
+    """One row per IST day from `start` to `end`, zeros included: confirmed flights, confirmed hotels, new accounts
+    and the day's GBV (flights and hotels together, as read_daily_bookings). `[{day, flights, hotels, signups, gbv}]`."""
     rows = db.rows(
         con,
         f"""WITH {_DAYS},
-     f AS (
-       SELECT {ist_day('"createdAt"')} AS day, count(*)::int AS n
-         FROM "FlightBooking"
-        WHERE {PRODUCTS['flights']['confirmed']} AND {live.in_window()} AND {live.not_excluded('"userId"')}
-        GROUP BY 1
-     ),
-     h AS (
-       SELECT {ist_day('"createdAt"')} AS day, count(*)::int AS n
-         FROM "HotelBookingState"
-        WHERE {PRODUCTS['hotels']['confirmed']} AND {live.in_window()} AND {live.not_excluded('"userId"')}
-        GROUP BY 1
-     ),
-     s AS (
-       SELECT {ist_day('created_at')} AS day, count(*)::int AS n
-         FROM ops.accounts_created($start::timestamp, $end::timestamp)
-        WHERE {live.not_excluded('user_id')}
-        GROUP BY 1
-     )
+     f AS ({_per_day('flights')}),
+     h AS ({_per_day('hotels')}),
+     s AS ({SIGNUPS_PER_DAY})
      SELECT to_char(days.day, 'YYYY-MM-DD') AS day,
-            coalesce(f.n, 0) AS flights, coalesce(h.n, 0) AS hotels, coalesce(s.n, 0) AS signups
+            coalesce(f.n, 0) AS flights, coalesce(h.n, 0) AS hotels, coalesce(s.n, 0) AS signups,
+            coalesce(f.gbv, 0) + coalesce(h.gbv, 0) AS gbv
        FROM days
        LEFT JOIN f ON f.day = days.day
        LEFT JOIN h ON h.day = days.day
@@ -105,24 +115,18 @@ def read_daily(con, start, end, excluded) -> list[dict]:
       ORDER BY days.day""",
         {"start": start, "end": end, "excluded": excluded},
     )
-    return [{"day": r["day"], "flights": r["flights"], "hotels": r["hotels"], "signups": r["signups"]} for r in rows]
+    return [{"day": r["day"], "flights": r["flights"], "hotels": r["hotels"], "signups": r["signups"],
+             "gbv": rupees(r["gbv"])} for r in rows]
 
 
 def read_daily_bookings(con, start, end, excluded) -> list[dict]:
     """One row per IST day from `start` to `end`, zeros included: confirmed flights and hotels, and each one's GBV
     (INR only, the wallet's share included). `[{day, flights, hotels, flights_gbv, hotels_gbv}]`."""
-    def per_day(name: str) -> str:
-        p = PRODUCTS[name]
-        return f"""SELECT {ist_day('"createdAt"')} AS day, count(*)::int AS n,
-              coalesce(sum({p['price']}) FILTER (WHERE currency = 'INR'), 0) AS gbv
-         FROM {p['table']}
-        WHERE {p['confirmed']} AND {live.in_window()} AND {live.not_excluded('"userId"')}
-        GROUP BY 1"""
     rows = db.rows(
         con,
         f"""WITH {_DAYS},
-     f AS ({per_day('flights')}),
-     h AS ({per_day('hotels')})
+     f AS ({_per_day('flights')}),
+     h AS ({_per_day('hotels')})
      SELECT to_char(days.day, 'YYYY-MM-DD') AS day, coalesce(f.n, 0) AS flights, coalesce(h.n, 0) AS hotels,
             coalesce(f.gbv, 0) AS flights_gbv, coalesce(h.gbv, 0) AS hotels_gbv
        FROM days

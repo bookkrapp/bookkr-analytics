@@ -17,6 +17,12 @@ _FS_WITH_RESULTS = """EXISTS (SELECT 1 FROM "FlightSearchResult" sr JOIN "Flight
                                   WHERE sr."searchRequestId" = r.id)"""
 _GUEST = """(left(m."userId", 6) = 'guest_' OR EXISTS (SELECT 1 FROM "User" gu
               WHERE gu.id = m."userId" AND gu.email LIKE '%@anonymous.bookkr.local'))"""
+# People who wrote in a group: distinct senders of a person's message, team and test accounts left out.
+_ACTIVE = f"""count(DISTINCT "userId") FILTER (WHERE role::text = 'USER' AND {live.not_excluded('"userId"')})::int"""
+# Groups formed in the window (after the _formed_ctes), and the window's messages in a group.
+_FORMED_N = f"""(SELECT count(*) FROM formed WHERE {live.in_window('at')})::int"""
+_GROUP_MESSAGES = f"""FROM "Message"
+         WHERE "chatSessionId" IN (SELECT id FROM g) AND "deletedAt" IS NULL AND {live.in_window()}"""
 _JOINED = """coalesce((SELECT min(p."createdAt") FROM "ChatMembershipPeriod" p WHERE p."membershipId" = m.id),
                       m."joinedAt")"""
 
@@ -38,20 +44,20 @@ def _formed_ctes(which: str) -> str:
 
 
 def read_group_numbers(con, start, end, excluded) -> dict:
-    """The activity of groups in the window: `{formed, members_joined, people_messages, bookkr_replies, plans,
-    searched_with_results, booked}`. Formed and members joined count by when people joined; the rest by when the
-    message, search or booking was made, over every group."""
+    """The activity of groups in the window: `{formed, members_joined, active_members, people_messages, bookkr_replies,
+    plans, searched_with_results, booked}`. Formed and members joined count by when people joined; the rest by when
+    the message, search or booking was made, over every group. `active_members` is the people who wrote in a group."""
     p = {"start": start, "end": end, "excluded": excluded}
     prefix = _formed_ctes(live.not_excluded('c."userId"'))
     joined = db.one(con, f"""WITH {prefix}
-        SELECT (SELECT count(*) FROM formed WHERE {live.in_window('at')})::int AS formed,
+        SELECT {_FORMED_N} AS formed,
                (SELECT count(*) FROM joins WHERE {live.in_window('at')})::int AS members_joined""", p)
     msgs = db.one(con, f"""WITH {prefix}
-        SELECT count(*) FILTER (WHERE role::text = 'USER')::int AS people_messages,
+        SELECT {_ACTIVE} AS active_members,
+               count(*) FILTER (WHERE role::text = 'USER')::int AS people_messages,
                count(*) FILTER (WHERE role::text = 'ASSISTANT')::int AS bookkr_replies,
                count(*) FILTER (WHERE {_PLAN})::int AS plans
-          FROM "Message"
-         WHERE "chatSessionId" IN (SELECT id FROM g) AND "deletedAt" IS NULL AND {live.in_window()}""", p)
+          {_GROUP_MESSAGES}""", p)
     acts = db.one(con, f"""WITH {prefix}
         SELECT (SELECT count(DISTINCT r."chatSessionId") FROM "FlightSearchRequest" r
                  WHERE r."chatSessionId" IN (SELECT id FROM g) AND {live.in_window('r."createdAt"')}
@@ -63,8 +69,16 @@ def read_group_numbers(con, start, end, excluded) -> dict:
                     SELECT "chatSessionId" FROM "HotelBookingState"
                      WHERE "chatSessionId" IN (SELECT id FROM g) AND {_HOTEL_OK} AND {live.in_window()}) b)::int AS booked""", p)
     return {k: (src or {}).get(k) or 0 for src, keys in (
-        (joined, ("formed", "members_joined")), (msgs, ("people_messages", "bookkr_replies", "plans")),
+        (joined, ("formed", "members_joined")), (msgs, ("active_members", "people_messages", "bookkr_replies", "plans")),
         (acts, ("searched_with_results", "booked"))) for k in keys}
+
+
+def read_group_pulse(con, start, end, excluded) -> dict:
+    """Home's group numbers in one statement, counted as read_group_numbers counts them: `{formed, active_members}`."""
+    r = db.one(con, f"""WITH {_formed_ctes(live.not_excluded('c."userId"'))}
+        SELECT {_FORMED_N} AS formed, (SELECT {_ACTIVE} {_GROUP_MESSAGES}) AS active_members""",
+               {"start": start, "end": end, "excluded": excluded})
+    return {k: (r or {}).get(k) or 0 for k in ("formed", "active_members")}
 
 
 def _rows_sql(which: str, when: str) -> str:

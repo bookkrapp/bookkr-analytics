@@ -3,16 +3,17 @@
 import { ReactNode, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { isFor, useApi } from "../api";
-import { Bars, Broken, BrokenKpi, Card, Empty, ErrorBox, KpiC, Loading, Table, TimeLines } from "../components";
+import { Bars, Broken, BrokenKpi, Card, Empty, ErrorBox, KpiC, Loading, NowTag, Table, TimeLines } from "../components";
 import type { Cmp } from "../components";
 import { useFilters } from "../filters";
 import { fmtDateTime, fmtINR, fmtISTClock, fmtNum } from "../format";
 import { PageHeader, useSub } from "../nav";
+import { SignupsWeekChart } from "./signupsWeek";
 
 const val = (c: Cmp) => c?.value ?? 0;
 const pct = (n: number, d: number) => (d ? `${Math.round((100 * n) / d)}%` : "—");
 
-function Section({ title, data, why, children, right }: { title: string; data: any; why?: string; children: ReactNode; right?: ReactNode }) {
+function Section({ title, data, why, children, right }: { title: ReactNode; data: any; why?: string; children: ReactNode; right?: ReactNode }) {
   return (
     <Card title={title} right={right}>
       {data == null ? <Broken why={why} /> : children}
@@ -71,6 +72,10 @@ function Signups() {
                     fmt={fmtNum} sub={d.last_30_min == null ? "Couldn't read this" : <span className="now-tag">now</span>} />
             </div>
           </div>
+          <Section title={<>Sign-ups per day <NowTag /></>} data={d.signups_7d} why={e.signups_7d}
+                   right={<span className="muted small">Last 7 days, whatever the range</span>}>
+            <SignupsWeekChart rows={d.signups_7d} />
+          </Section>
           <Section title="Accounts and guests per day" data={d.daily} why={e.daily}>
             {d.daily?.length >= 2
               ? <TimeLines data={d.daily} x="day" height={220} series={[

@@ -540,7 +540,9 @@ def penv(env, monkeypatch):
     monkeypatch.setattr(bookings_api, "read_payment_numbers", s.make("pay_numbers", lambda a: pay_numbers(
         8 if a[0] in PREV_STARTS else 10, 6 if a[0] in PREV_STARTS else 9)))
     monkeypatch.setattr(bookings_api, "read_payment_reasons", s.make("reasons", lambda a: [{"label": "Declined", "count": 2}]))
-    monkeypatch.setattr(bookings_api, "read_refunds", s.make("refunds", lambda a: {"count": 1, "inr": 500.0, "by_status": {"PROCESSED": 1}}))
+    monkeypatch.setattr(bookings_api, "read_refunds", s.make("refunds", lambda a: (
+        {"count": 2, "inr": 250.0, "by_status": {"PROCESSED": 2}} if a[0] in PREV_STARTS
+        else {"count": 1, "inr": 500.0, "by_status": {"PROCESSED": 1, "FAILED": 1}})))
     monkeypatch.setattr(bookings_api, "read_daily_payments", s.make("pay_daily", lambda a: [{"day": "2026-12-06", "attempts": 3, "succeeded": 2}]))
     monkeypatch.setattr(bookings_api, "read_payment_list", s.make("pay_list", lambda a: {"rows": [{"booking_id": "fb1"}], "total": 61}))
     monkeypatch.setattr(bookings_api, "read_demand_numbers", s.make("demand_numbers", lambda a: {
@@ -557,7 +559,12 @@ def test_payments_compares_windows(penv):
     body = penv.client.get("/api/bookings/payments?range=7d").json()
     assert body["numbers"]["attempts"] == {"value": 10, "prev": 8, "change": "+25%"}
     assert body["numbers"]["by_method"]["upi"]["attempts"]["value"] == 10
-    assert body["reasons"] == [{"label": "Declined", "count": 2}] and body["refunds"]["count"] == 1
+    assert body["reasons"] == [{"label": "Declined", "count": 2}]
+    # refunded money follows the range and is compared with the previous period, like the numbers
+    assert body["refunds"]["inr"] == {"value": 500.0, "prev": 250.0, "change": "+100%"}
+    assert body["refunds"]["count"] == {"value": 1, "prev": 2, "change": "−50%"}
+    assert body["refunds"]["by_status"]["FAILED"]["value"] == 1
+    assert penv.calls["refunds"] == [(R7.start, R7.end, ["u1"]), (R7.prev_start, R7.prev_end, ["u1"])]
     assert body["daily"] == [{"day": "2026-12-06", "attempts": 3, "succeeded": 2}]
     assert penv.calls["pay_numbers"] == [(R7.start, R7.end, ["u1"]), (R7.prev_start, R7.prev_end, ["u1"])]
     assert penv.calls["reasons"] == [(R7.start, R7.end, ["u1"])]
@@ -669,6 +676,10 @@ def test_new_readers_with_zero_rows():
         "by_method": {m: {"attempts": 0, "succeeded": 0} for m in ("upi", "card", "netbanking", "other")}}
     assert payments_range.read_payment_reasons(FakeCon(), START, END, EX) == []
     assert payments_range.read_refunds(FakeCon(), START, END, EX) == {"count": 0, "inr": 0.0, "by_status": {}}
+    rows = (["status", "n", "inr"], [("PROCESSED", 2, 300.5), ("PENDING", 1, 99.5), ("FAILED", 3, 1000.0)])
+    # a failed refund gave nothing back: it is in by_status only
+    assert payments_range.read_refunds(FakeCon(lambda sql: rows), START, END, EX) == {
+        "count": 3, "inr": 400.0, "by_status": {"PROCESSED": 2, "PENDING": 1, "FAILED": 3}}
     assert payments_range.read_daily_payments(FakeCon(), START, END, EX) == []
     assert payments_range.read_payment_list(FakeCon(), START, END, EX, None, None, 0) == {"rows": [], "total": 0}
     assert demand.read_demand_numbers(FakeCon(), START, END, EX) == {

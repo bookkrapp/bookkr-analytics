@@ -25,7 +25,7 @@ from .readers.demand import (read_airlines_booked, read_cities_searched, read_de
                              read_routes_booked, read_routes_searched)
 from .readers.payments_range import (read_daily_payments, read_payment_list, read_payment_numbers,
                                      read_payment_reasons, read_refunds)
-from .readers.bookings import LIST_LIMIT, read_booking_list, read_daily_bookings, read_products
+from .readers.bookings import LIST_LIMIT, read_booking_list, read_daily_bookings, read_products, with_card
 
 router = APIRouter(prefix="/api")
 
@@ -40,7 +40,7 @@ def _numbers(con, start, end, ids) -> dict:
     out = {}
     for name, p in read_products(con, start, end, ids).items():
         avg = rupees(p["gbv"] / p["inr_confirmed"]) if p["inr_confirmed"] else None
-        out[name] = {**p, "card": rupees(p["gbv"] - p["wallet"]), "avg": avg}
+        out[name] = {**with_card(p), "avg": avg}
     return out
 
 
@@ -93,12 +93,11 @@ def payments(range: str | None = None, compare: str | None = None, frm: str | No
     def compute():
         errors: dict[str, str] = {}
         ids = live.excluded_ids(errors)
-        parts = {"reasons": lambda con: read_payment_reasons(con, r.start, r.end, ids),
-                 "refunds": lambda con: read_refunds(con, r.start, r.end, ids)}
+        parts = {"reasons": lambda con: read_payment_reasons(con, r.start, r.end, ids)}
         if r.preset not in ("today", "yesterday"):  # one day needs no chart
             parts["daily"] = lambda con: read_daily_payments(con, r.start, r.end, ids)
-        # two connections: the numbers for both windows, the other parts shared between them
-        out, read_errors = live_page.compared(r, ids, {"numbers": read_payment_numbers}, parts)
+        # two connections: the numbers and refunds for both windows, the other parts shared between them
+        out, read_errors = live_page.compared(r, ids, {"numbers": read_payment_numbers, "refunds": read_refunds}, parts)
         errors.update(read_errors)
         return {"range": live_page.range_info(r), "read_at": live_page.iso(now), "excluded_accounts": len(ids),
                 "numbers": out["numbers"], "reasons": out["reasons"], "refunds": out["refunds"],
