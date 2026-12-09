@@ -15,7 +15,8 @@ RAG pack. Results go to the shared analyst database, so they show on UAT when th
 
 A day counts as analysed when `friction.runs` has a row with mode 'llm' and status 'done' for that IST day.
 Exit codes: 0 ok (or nothing to do / already running), 1 a day failed, 2 Claude CLI or database unavailable.
-Output goes to stdout; launchd writes it to the checkout's data/logs/friction-job.log.
+Output goes to stdout; launchd writes it to ~/Library/Logs/bookkr-analyst/friction-job.log (data/logs/friction-job.log
+in the checkout links to it).
 """
 import argparse
 import fcntl
