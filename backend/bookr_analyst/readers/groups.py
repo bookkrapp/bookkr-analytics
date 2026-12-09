@@ -19,6 +19,10 @@ _GUEST = """(left(m."userId", 6) = 'guest_' OR EXISTS (SELECT 1 FROM "User" gu
               WHERE gu.id = m."userId" AND gu.email LIKE '%@anonymous.bookkr.local'))"""
 # People who wrote in a group: distinct senders of a person's message, team and test accounts left out.
 _ACTIVE = f"""count(DISTINCT "userId") FILTER (WHERE role::text = 'USER' AND {live.not_excluded('"userId"')})::int"""
+# Groups formed in the window (after the _formed_ctes), and the window's messages in a group.
+_FORMED_N = f"""(SELECT count(*) FROM formed WHERE {live.in_window('at')})::int"""
+_GROUP_MESSAGES = f"""FROM "Message"
+         WHERE "chatSessionId" IN (SELECT id FROM g) AND "deletedAt" IS NULL AND {live.in_window()}"""
 _JOINED = """coalesce((SELECT min(p."createdAt") FROM "ChatMembershipPeriod" p WHERE p."membershipId" = m.id),
                       m."joinedAt")"""
 
@@ -46,15 +50,14 @@ def read_group_numbers(con, start, end, excluded) -> dict:
     p = {"start": start, "end": end, "excluded": excluded}
     prefix = _formed_ctes(live.not_excluded('c."userId"'))
     joined = db.one(con, f"""WITH {prefix}
-        SELECT (SELECT count(*) FROM formed WHERE {live.in_window('at')})::int AS formed,
+        SELECT {_FORMED_N} AS formed,
                (SELECT count(*) FROM joins WHERE {live.in_window('at')})::int AS members_joined""", p)
     msgs = db.one(con, f"""WITH {prefix}
         SELECT {_ACTIVE} AS active_members,
                count(*) FILTER (WHERE role::text = 'USER')::int AS people_messages,
                count(*) FILTER (WHERE role::text = 'ASSISTANT')::int AS bookkr_replies,
                count(*) FILTER (WHERE {_PLAN})::int AS plans
-          FROM "Message"
-         WHERE "chatSessionId" IN (SELECT id FROM g) AND "deletedAt" IS NULL AND {live.in_window()}""", p)
+          {_GROUP_MESSAGES}""", p)
     acts = db.one(con, f"""WITH {prefix}
         SELECT (SELECT count(DISTINCT r."chatSessionId") FROM "FlightSearchRequest" r
                  WHERE r."chatSessionId" IN (SELECT id FROM g) AND {live.in_window('r."createdAt"')}
@@ -73,11 +76,9 @@ def read_group_numbers(con, start, end, excluded) -> dict:
 def read_group_pulse(con, start, end, excluded) -> dict:
     """Home's group numbers in one statement, counted as read_group_numbers counts them: `{formed, active_members}`."""
     r = db.one(con, f"""WITH {_formed_ctes(live.not_excluded('c."userId"'))}
-        SELECT (SELECT count(*) FROM formed WHERE {live.in_window('at')})::int AS formed,
-               (SELECT {_ACTIVE} FROM "Message"
-                 WHERE "chatSessionId" IN (SELECT id FROM g) AND "deletedAt" IS NULL AND {live.in_window()}) AS active_members""",
+        SELECT {_FORMED_N} AS formed, (SELECT {_ACTIVE} {_GROUP_MESSAGES}) AS active_members""",
                {"start": start, "end": end, "excluded": excluded})
-    return {"formed": (r or {}).get("formed") or 0, "active_members": (r or {}).get("active_members") or 0}
+    return {k: (r or {}).get(k) or 0 for k in ("formed", "active_members")}
 
 
 def _rows_sql(which: str, when: str) -> str:

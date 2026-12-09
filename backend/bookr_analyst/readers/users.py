@@ -3,8 +3,8 @@ metrics.js readLiveUsers). `User.email`, `passwordHash` and `phone` are only tes
 from datetime import timedelta
 
 from .. import db, live
-from ..ranges import DAY, compare_numbers, ist_day, parse_range
-from .bookings import _DAYS
+from ..ranges import DAY, compare_numbers, parse_range
+from .bookings import _DAYS, SIGNUPS_PER_DAY
 
 ACTIVE_WINDOW = timedelta(minutes=5)
 # A device clock up to 5 minutes fast is kept as sent, so "now" allows that much ahead.
@@ -64,12 +64,7 @@ def read_signups_7d(con, now, excluded) -> list[dict]:
     rows = db.rows(
         con,
         f"""WITH {_DAYS},
-     s AS (
-       SELECT {ist_day('created_at')} AS day, count(*)::int AS n
-         FROM ops.accounts_created($start::timestamp, $end::timestamp)
-        WHERE {live.not_excluded('user_id')}
-        GROUP BY 1
-     )
+     s AS ({SIGNUPS_PER_DAY})
      SELECT to_char(days.day, 'YYYY-MM-DD') AS day, coalesce(s.n, 0) AS signups
        FROM days LEFT JOIN s ON s.day = days.day
       ORDER BY days.day""",

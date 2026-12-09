@@ -118,6 +118,8 @@ function useFlash(v: unknown): boolean {
 
 /** A number compared with the previous period, as the API sends it: { value, prev, change }. */
 export type Cmp = { value: any; prev: any; change: string | null } | null | undefined;
+/** A number for a tile that has nothing to compare it with (a "now" number). */
+export const uncompared = (v: number | null | undefined): Cmp => (v == null ? null : { value: v, prev: null, change: null });
 
 /**
  * KPI tile for a compared number. The change is neutral (no green/red): up isn't good for failures.
@@ -268,18 +270,20 @@ export function TimeLines({ data, x = "date", series, height = 240, fmt, yFmt }:
   );
 }
 
-export function Bars({ data, x, series, height = 240, stacked, fmt, xFmt, yFmt, layout = "horizontal", labels }: {
+export function Bars({ data, x, series, height = 240, stacked, fmt, xFmt, yFmt, layout = "horizontal", labels, allTicks }: {
   data: any[]; x: string; series: Series[]; height?: number; stacked?: boolean;
   fmt?: (v: number) => string; xFmt?: (v: any) => string; yFmt?: (v: number) => string; layout?: "horizontal" | "vertical";
   /** each bar's value written on it (the last series' when stacked) */
   labels?: boolean;
+  /** every category named on the axis, none skipped to make room (a few bars only) */
+  allTicks?: boolean;
 }) {
   const vertical = layout === "vertical";
   return (
     <>
       <Legend series={series} />
       <ResponsiveContainer width="100%" height={height}>
-        <BarChart data={data} layout={layout} margin={{ top: labels ? 18 : 6, right: 12, left: 0, bottom: 0 }} barCategoryGap="25%">
+        <BarChart data={data} layout={layout} margin={{ top: labels && !vertical ? 18 : 6, right: 12, left: 0, bottom: 0 }} barCategoryGap="25%">
           <CartesianGrid stroke="var(--grid)" vertical={vertical} horizontal={!vertical} />
           {vertical ? (
             <>
@@ -288,7 +292,7 @@ export function Bars({ data, x, series, height = 240, stacked, fmt, xFmt, yFmt, 
             </>
           ) : (
             <>
-              <XAxis dataKey={x} {...axisProps} tickFormatter={xFmt} minTickGap={16} interval={labels ? 0 : undefined} />
+              <XAxis dataKey={x} {...axisProps} tickFormatter={xFmt} minTickGap={16} interval={allTicks ? 0 : undefined} />
               <YAxis {...axisProps} axisLine={false} width={48} allowDecimals={false} tickFormatter={yFmt} />
             </>
           )}
@@ -301,7 +305,7 @@ export function Bars({ data, x, series, height = 240, stacked, fmt, xFmt, yFmt, 
                    radius={!stacked || last ? r : [0, 0, 0, 0]} stroke="var(--surface-1)" strokeWidth={stacked ? 2 : 0}
                    maxBarSize={36} isAnimationActive={false}>
                 {labels && last && <LabelList dataKey={s.key} position={vertical ? "right" : "top"} className="bar-label"
-                                              formatter={(v: any) => (fmt ? fmt(v) : fmtNum(v))} />}
+                                              formatter={fmt ?? fmtNum} />}
               </Bar>
             );
           })}

@@ -84,9 +84,8 @@ h3 { font-size: 13px; margin: 0 0 8px; font-weight: 600; color: var(--text-secon
 /* Layout */
 .shell { display: grid; grid-template-columns: 220px 1fr; min-height: 100%; }
 .sidebar { background: var(--surface-1); border-right: 1px solid var(--border); padding: 18px 12px; position: sticky; top: 0; height: 100vh; }
-.brand { font-weight: 700; font-size: 16px; padding: 0 10px 18px; }
+.brand { font-weight: 700; font-size: 16px; padding: 0 10px 18px; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .brand small { display: block; font-weight: 400; color: var(--text-muted); font-size: 12px; }
-.brand { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .menu-hide { border: 1px solid var(--border); background: transparent; color: var(--text-secondary); border-radius: 6px;
   width: 26px; height: 26px; line-height: 1; cursor: pointer; font: inherit; font-size: 15px; flex: none; }
 .menu-hide:hover { border-color: var(--accent); color: var(--text-primary); }
@@ -554,12 +553,18 @@ tr.expand-row > td { background: var(--surface-1); padding: 10px 14px 14px; whit
   .cards-mobile tr.expand-row > td::before { content: none; }
 }
 
-/* Hidden menu (wider screens; remembered): the page takes the whole width, the topbar's Menu button brings it back */
+/* Hiding the menu. Narrow screens: « closes the menu opened over the page. Wider ones: « hides it (kept), the page
+   takes the whole width, and the topbar's Menu button (menu-show) brings it back. */
+.menu-show, .menu-hide.narrow { display: none; }
+@media (max-width: 800px) {
+  .menu-hide.wide { display: none; }
+  .menu-hide.narrow { display: inline-block; }
+}
 @media (min-width: 801px) {
-  .shell.menu-hidden { grid-template-columns: 1fr; }
-  .shell.menu-hidden .sidebar { display: none; }
-  .shell.menu-hidden .menu-btn { display: inline-block; }
-  .shell.menu-hidden .content { max-width: 1800px; }
+  .shell.sidebar-hidden { grid-template-columns: 1fr; }
+  .shell.sidebar-hidden .sidebar { display: none; }
+  .shell.sidebar-hidden .menu-show { display: inline-block; }
+  .shell.sidebar-hidden .content { max-width: 1800px; }
 }
 
 /* Home: one page of sections, two or three across */

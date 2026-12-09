@@ -1,32 +1,20 @@
 // Home: the whole business on one page. Bookings, money, people, groups and support follow the range picker; "now"
 // numbers and the 7-day sign-ups ignore it. Live: Home is read again every 20, 30 or 60 s (the choice is remembered),
 // and a tile whose number changed flashes amber, as on the TV Stats board.
-import { ReactNode, useState } from "react";
+import { ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { isFor, useApi } from "../api";
-import { BrokenKpi, Card, ErrorBox, FlashScope, KpiC, Loading, NowTag, TimeLines } from "../components";
+import { BrokenKpi, Card, ErrorBox, FlashScope, KpiC, Loading, NowTag, TimeLines, uncompared } from "../components";
 import type { Cmp } from "../components";
-import { useFilters } from "../filters";
-import { fmtINR, fmtINRShort, fmtISTClock, fmtNum } from "../format";
+import { useFilters, useStored } from "../filters";
+import { fmtINR, fmtINRShort, fmtISTClock, fmtNum, fmtPct } from "../format";
 import { age } from "./NeedsAction";
 import { SignupsWeekChart } from "./signupsWeek";
 
 /** The API lists at most this many paid-not-booked rows (readers/payments.py LIST_LIMIT). */
 const LIST_LIMIT = 20;
-const LIVE_KEY = "homeLiveSeconds";
+/** Seconds between updates (0: off). The server keeps Home for 15 s (home_api.HOME_TTL_S), under the shortest. */
 const LIVE_CHOICES = [0, 20, 30, 60];
-/** A "now" number as a tile: there is nothing to compare it with. */
-const nowN = (v: number | null | undefined): Cmp => (v == null ? null : { value: v, prev: null, change: null });
-const pct = (v: number) => `${v}%`;
-
-function useLiveSeconds(): [number, (s: number) => void] {
-  const [seconds, set] = useState(() => {
-    const raw = localStorage.getItem(LIVE_KEY);
-    const saved = raw == null ? NaN : Number(raw);
-    return LIVE_CHOICES.includes(saved) ? saved : 20;
-  });
-  return [seconds, (s) => { localStorage.setItem(LIVE_KEY, String(s)); set(s); }];
-}
 
 function LiveSwitch({ seconds, onChange }: { seconds: number; onChange: (s: number) => void }) {
   return (
@@ -52,19 +40,20 @@ function Section({ title, to, children }: { title: string; to: string; children:
 
 export default function Home() {
   const { rangeParams } = useFilters();
-  const [seconds, setSeconds] = useLiveSeconds();
+  const [stored, setSeconds] = useStored("ba.homeLiveSeconds", 20);
+  const seconds = LIVE_CHOICES.includes(stored) ? stored : 20;
   const { data, error, loading } = useApi("/api/home", {}, { pollMs: seconds ? seconds * 1000 : undefined });
   // slow-ish and cached server-side; its own request so it never holds up the rest of Home
   const svc = useApi("/api/services", {}, { useDays: false, pollMs: seconds ? Math.max(seconds, 60) * 1000 : undefined });
 
+  // useApi keeps the last answer while a new range loads, and when that request fails: never show one range's
+  // numbers under another range's selection.
+  const shown = !!data && isFor(data.range, rangeParams());
   let body: ReactNode = null;
   if (error && !data) body = <ErrorBox error={error} />;
   else if (loading && !data) body = <Loading />;
-  // useApi keeps the last answer while a new range loads, and when that request fails: never show one range's
-  // numbers under another range's selection.
-  else if (data && !isFor(data.range, rangeParams())) body = loading || !error ? <Loading /> : <ErrorBox error={error} />;
-  else if (data) body = <Board data={data} svc={svc} />;
-  const shown = data && isFor(data.range, rangeParams());
+  else if (data && !shown) body = loading || !error ? <Loading /> : <ErrorBox error={error} />;
+  else if (shown) body = <Board data={data} svc={svc} />;
 
   return (
     <div style={{ display: "grid", gap: 14 }}>
@@ -93,8 +82,8 @@ function Board({ data, svc }: { data: any; svc: ReturnType<typeof useApi<any>> }
   };
 
   /** A tile from a section that may have failed: "—" and the reason in its title when it did. */
-  const tile = (ok: any, section: string, label: string, n: Cmp, fmt: (v: any) => ReactNode = fmtNum,
-                more: { sub?: ReactNode; onClick?: () => void; tone?: "bad" | "warn" | "good" } = {}) =>
+  const tile = (ok: any, section: string, label: string, n: Cmp, { fmt = fmtNum, ...more }: {
+    fmt?: (v: any) => ReactNode; sub?: ReactNode; onClick?: () => void; tone?: "bad" | "warn" | "good" } = {}) =>
     ok ? <KpiC key={label} label={label} n={n} fmt={fmt} {...more} />
       : <BrokenKpi key={label} label={label} why={errors[section]} />;
 
@@ -133,11 +122,9 @@ function Board({ data, svc }: { data: any; svc: ReturnType<typeof useApi<any>> }
   const act = live?.active_now, ua = live?.users?.accounts, ug = live?.users?.guests;
   const wk = ua?.week;
   const chart = daily && daily.length >= 2 ? daily : null;
-  const per100 = (product: "flights" | "hotels", label: string) => {
-    const searches = fu?.[`${product === "flights" ? "flight" : "hotel"}_searches`]?.value;
-    return tile(fu, "funnel", label, fu?.bookings_per_100?.[product], pct,
-      { sub: `bookings per 100 of ${fmtNum(searches)} searches`, onClick: go("/conversion") });
-  };
+  const per100 = (product: "flights" | "hotels", searches: "flight_searches" | "hotel_searches", label: string) =>
+    tile(fu, "funnel", label, fu?.bookings_per_100?.[product], {
+      fmt: fmtPct, sub: `bookings per 100 of ${fmtNum(fu?.[searches]?.value)} searches`, onClick: go("/conversion") });
 
   return (
     <>
@@ -167,9 +154,9 @@ function Board({ data, svc }: { data: any; svc: ReturnType<typeof useApi<any>> }
       <div className="home-grid">
         <Section title="Bookings" to={`/bookings/bookings${search}`}>
           <div className="kpis tight">
-            {tile(b, "bookings", "Flights confirmed", b?.flights?.confirmed, fmtNum,
+            {tile(b, "bookings", "Flights confirmed", b?.flights?.confirmed,
               { sub: `GBV ${fmtINR(b?.flights?.gbv?.value)}`, onClick: go("/bookings/bookings", { product: "flights" }) })}
-            {tile(b, "bookings", "Hotels confirmed", b?.hotels?.confirmed, fmtNum,
+            {tile(b, "bookings", "Hotels confirmed", b?.hotels?.confirmed,
               { sub: `GBV ${fmtINR(b?.hotels?.gbv?.value)}`, onClick: go("/bookings/bookings", { product: "hotels" }) })}
             {tile(b, "bookings", "Tickets booked", b?.flights?.tickets_booked)}
             {tile(b, "bookings", "Room nights", b?.hotels?.room_nights)}
@@ -185,12 +172,12 @@ function Board({ data, svc }: { data: any; svc: ReturnType<typeof useApi<any>> }
 
         <Section title="Money & payments" to={`/bookings/payments${search}`}>
           <div className="kpis tight">
-            {tile(b, "bookings", "GBV", b?.all?.gbv, fmtINR, { sub: "flights and hotels" })}
-            {tile(b, "bookings", "Card / UPI", b?.all?.card, fmtINR)}
-            {tile(b, "bookings", "Wallet", b?.all?.wallet, fmtINR)}
-            {tile(p, "payments", "Payment success", p?.success_pct, pct,
-              { sub: `${fmtNum(p?.succeeded?.value)} of ${fmtNum(p?.attempts?.value)} attempts` })}
-            {tile(p, "payments", "Failed payments", p?.failed, fmtNum, { onClick: go("/bookings/payments") })}
+            {tile(b, "bookings", "GBV", b?.all?.gbv, { fmt: fmtINR, sub: "flights and hotels" })}
+            {tile(b, "bookings", "Card / UPI", b?.all?.card, { fmt: fmtINR })}
+            {tile(b, "bookings", "Wallet", b?.all?.wallet, { fmt: fmtINR })}
+            {tile(p, "payments", "Payment success", p?.success_pct,
+              { fmt: fmtPct, sub: `${fmtNum(p?.succeeded?.value)} of ${fmtNum(p?.attempts?.value)} attempts` })}
+            {tile(p, "payments", "Failed payments", p?.failed, { onClick: go("/bookings/payments") })}
           </div>
           {chart && (
             <TimeLines data={chart} x="day" height={170} fmt={fmtINR} yFmt={fmtINRShort}
@@ -200,12 +187,12 @@ function Board({ data, svc }: { data: any; svc: ReturnType<typeof useApi<any>> }
 
         <Section title="Users" to={`/people/signups${search}`}>
           <div className="kpis tight">
-            {tile(signups, "signups", "New sign-ups", signups?.accounts, fmtNum, { sub: signupSub(), onClick: go("/people/signups") })}
-            {tile(act, "active_now", "Active now", nowN(act?.accounts?.total), fmtNum,
+            {tile(signups, "signups", "New sign-ups", signups?.accounts, { sub: signupSub(), onClick: go("/people/signups") })}
+            {tile(act, "active_now", "Active now", uncompared(act?.accounts?.total),
               { sub: <>{fmtNum(act?.guests?.total)} guests <NowTag /></> })}
-            {tile(ua, "users", "Active today", nowN(ua?.today), fmtNum,
+            {tile(ua, "users", "Active today", uncompared(ua?.today),
               { sub: <>yesterday {fmtNum(ua?.yesterday)} · {fmtNum(ug?.today)} guests today <NowTag /></> })}
-            {tile(wk, "users", "Active this week", nowN(wk?.value), fmtNum,
+            {tile(wk, "users", "Active this week", uncompared(wk?.value),
               { sub: <>{wk?.change ? `${wk.change} vs the week before · ` : ""}{fmtNum(ug?.week?.value)} guests <NowTag /></>,
                 onClick: go("/people/activity") })}
           </div>
@@ -215,20 +202,20 @@ function Board({ data, svc }: { data: any; svc: ReturnType<typeof useApi<any>> }
 
         <Section title="Groups & chats" to={`/groups-live${search}`}>
           <div className="kpis tight">
-            {tile(fu, "funnel", "Chats started", fu?.chats, fmtNum, { onClick: go("/conversion") })}
-            {tile(g, "groups", "Group chats created", g?.formed, fmtNum, { sub: "a second person joined" })}
-            {tile(g, "groups", "Active group members", g?.active_members, fmtNum, { sub: "wrote in a group" })}
-            {per100("flights", "Flight search → booking")}
-            {per100("hotels", "Hotel search → booking")}
+            {tile(fu, "funnel", "Chats started", fu?.chats, { onClick: go("/conversion") })}
+            {tile(g, "groups", "Group chats created", g?.formed, { sub: "a second person joined" })}
+            {tile(g, "groups", "Active group members", g?.active_members, { sub: "wrote in a group" })}
+            {per100("flights", "flight_searches", "Flight search → booking")}
+            {per100("hotels", "hotel_searches", "Hotel search → booking")}
           </div>
         </Section>
 
         <Section title="Support" to={`/support${search}`}>
           <div className="kpis tight">
             {tile(support, "support", "Tickets raised", support?.raised)}
-            {tile(sn, "support_now", "Open now", nowN(sn?.open), fmtNum,
+            {tile(sn, "support_now", "Open now", uncompared(sn?.open),
               { sub: <>awaiting reply {fmtNum(sn?.awaiting)}{sn?.oldest_wait_min != null ? ` · oldest ${age(sn.oldest_wait_min)}` : ""} <NowTag /></> })}
-            {tile(sn, "support_now", "Waiting over 24 h", nowN(sn?.over_24h), fmtNum,
+            {tile(sn, "support_now", "Waiting over 24 h", uncompared(sn?.over_24h),
               { tone: sn?.over_24h > 0 ? "bad" : undefined, sub: <NowTag /> })}
           </div>
         </Section>

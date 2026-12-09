@@ -6,7 +6,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from bookr_analyst import api, auth, home_api, live
+from bookr_analyst import api, auth, home_api, live, live_page
 from bookr_analyst.ranges import parse_range
 
 NOW = datetime(2026, 12, 7, 10, 0, 0)
@@ -55,7 +55,7 @@ def env(monkeypatch):
 
     monkeypatch.setattr(live, "transaction", tx)
     monkeypatch.setattr(live, "excluded", lambda con, errors: {"ids": ["u1"], "accounts": 1})
-    monkeypatch.setattr(home_api, "utcnow", lambda: NOW)
+    monkeypatch.setattr(live_page, "utcnow", lambda: NOW)
 
     def is_prev(args):
         return args[0] == parse_range("7d", None, None, NOW).prev_start or args[0] == parse_range("today", None, None, NOW).prev_start

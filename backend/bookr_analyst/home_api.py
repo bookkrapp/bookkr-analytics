@@ -7,16 +7,15 @@ are cached on their own and reused when the range changes.
 """
 from __future__ import annotations
 
-import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 
-from . import live
-from .ranges import Range, RangeError, compare_numbers, parse_range
+from . import live, live_page
+from .ranges import Range, compare_numbers
 from .readers import rupees
-from .readers.bookings import read_daily, read_products
+from .readers.bookings import read_daily, read_products, with_card
 from .readers.funnel import read_headline
 from .readers.groups import read_group_pulse
 from .readers.payments import read_paid_not_booked, read_stuck
@@ -26,12 +25,9 @@ from .readers.users import (ACTIVE_WINDOW, CLOCK_AHEAD, read_active_people, read
                             read_signups_7d, read_user_counts)
 
 router = APIRouter(prefix="/api")
-# Under the shortest live-update interval Home offers (20 s), so every update reads new numbers.
+# Under the shortest live-update interval Home offers (20 s, LIVE_CHOICES in Home.tsx), so every update reads new
+# numbers.
 HOME_TTL_S = 15
-
-
-def utcnow() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def _read_window(start, end, ids, with_daily: bool) -> tuple[dict, dict[str, str]]:
@@ -73,10 +69,9 @@ def _with_total(b: dict | None) -> dict | None:
     if b is None:
         return None
     f, h = b["flights"], b["hotels"]
-    gbv, wallet = rupees(f["gbv"] + h["gbv"]), rupees(f["wallet"] + h["wallet"])
-    return {**b, "all": {"confirmed": f["confirmed"] + h["confirmed"], "gbv": gbv, "card": rupees(gbv - wallet),
-                         "wallet": wallet, "cancelled": f["cancelled"] + h["cancelled"],
-                         "failed": f["failed"] + h["failed"]}}
+    total = {k: f[k] + h[k] for k in ("confirmed", "cancelled", "failed")}
+    total.update({k: rupees(f[k] + h[k]) for k in ("gbv", "wallet")})
+    return {**b, "all": with_card(total)}
 
 
 def _compare(cur, prev, reached_of=None):
@@ -115,11 +110,8 @@ def _compute(r: Range, now: datetime) -> dict:
         needs_action = {"paid_not_booked": pnb, "paid_not_booked_inr": round(sum(p["inr"] for p in pnb or []), 2),
                         "stuck": stuck}
     return {
-        "range": {"preset": r.preset, "label": r.label, "previous_label": r.previous_label,
-                  "compare": r.compare,
-                  "from": r.key.split(":")[1] if r.preset == "custom" else None,
-                  "to": r.key.split(":")[2] if r.preset == "custom" else None},
-        "read_at": now.isoformat(timespec="seconds") + "Z",
+        "range": live_page.range_info(r),
+        "read_at": live_page.iso(now),
         "excluded_accounts": len(ids),
         "bookings": _compare(_with_total(cur["bookings"]), _with_total(prev["bookings"]), r.reached_of),
         "signups": signups,
@@ -139,19 +131,6 @@ def _compute(r: Range, now: datetime) -> dict:
 @router.get("/home")
 def home(range: str | None = None, frm: str | None = Query(None, alias="from"), to: str | None = None,
          compare: str | None = None):
-    now = utcnow()
-    try:
-        r = parse_range(range, frm, to, now, compare)
-    except RangeError as e:
-        raise HTTPException(400, str(e)) from None
-
-    def compute():
-        t0 = time.monotonic()
-        out = _compute(r, now)
-        print(f"home {r.key} {round((time.monotonic() - t0) * 1000)} ms", flush=True)
-        return out
-
-    try:
-        return live.cached(f"home:{r.key}", HOME_TTL_S, compute)
-    except live.LiveUnavailable as e:
-        raise HTTPException(503, str(e)) from None
+    now = live_page.utcnow()
+    r = live_page.range_or_400(range, frm, to, now, compare)
+    return live_page.respond(f"home {r.key}", f"home:{r.key}", lambda: _compute(r, now), ttl_s=HOME_TTL_S)

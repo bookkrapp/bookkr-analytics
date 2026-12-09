@@ -25,7 +25,7 @@ from .readers.demand import (read_airlines_booked, read_cities_searched, read_de
                              read_routes_booked, read_routes_searched)
 from .readers.payments_range import (read_daily_payments, read_payment_list, read_payment_numbers,
                                      read_payment_reasons, read_refunds)
-from .readers.bookings import LIST_LIMIT, read_booking_list, read_daily_bookings, read_products
+from .readers.bookings import LIST_LIMIT, read_booking_list, read_daily_bookings, read_products, with_card
 
 router = APIRouter(prefix="/api")
 
@@ -40,7 +40,7 @@ def _numbers(con, start, end, ids) -> dict:
     out = {}
     for name, p in read_products(con, start, end, ids).items():
         avg = rupees(p["gbv"] / p["inr_confirmed"]) if p["inr_confirmed"] else None
-        out[name] = {**p, "card": rupees(p["gbv"] - p["wallet"]), "avg": avg}
+        out[name] = {**with_card(p), "avg": avg}
     return out
 
 

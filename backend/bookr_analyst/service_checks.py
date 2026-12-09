@@ -36,6 +36,11 @@ def _get_json(url: str, headers: dict | None = None, data: bytes | None = None, 
     return json.loads(body) if body else {}
 
 
+def _health(var: str):
+    """A check that the service at the URL in `var` answers its /health page."""
+    return lambda env: (_get_json(f"{_strip(env[var])}/health"), {})[1]
+
+
 def _b64(b: bytes) -> str:
     return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
 
@@ -110,16 +115,16 @@ def _tripjack_hotels(env):
 
 CHECKS = [
     {"id": "backend", "name": "Bookkr API", "critical": True, "env": ["BACKEND_URL"],
-     "run": lambda env: (_get_json(f"{_strip(env['BACKEND_URL'])}/health"), {})[1]},
+     "run": _health("BACKEND_URL")},
     {"id": "analyst_db", "name": "Analytics database", "critical": True, "env": [], "run": _analyst_db},
     {"id": "redis", "name": "Redis", "critical": True, "env": ["REDIS_URL"], "run": lambda env: (_redis_ping(env["REDIS_URL"]), {})[1]},
     {"id": "gateway", "name": "Travel gateway", "critical": True, "env": ["TRAVEL_GATEWAY_BASE_URL"],
-     "run": lambda env: (_get_json(f"{_strip(env['TRAVEL_GATEWAY_BASE_URL'])}/health"), {})[1]},
+     "run": _health("TRAVEL_GATEWAY_BASE_URL")},
     {"id": "payments", "name": "Payments service", "critical": True, "env": ["PAYMENTS_SERVICE_URL"],
-     "run": lambda env: (_get_json(f"{_strip(env['PAYMENTS_SERVICE_URL'])}/health"), {})[1]},
+     "run": _health("PAYMENTS_SERVICE_URL")},
     # pushes and emails (bookkr-notifications); not critical: bookings still work while it is down
     {"id": "notifications", "name": "Notification service", "env": ["NOTIFICATIONS_SERVICE_URL"],
-     "run": lambda env: (_get_json(f"{_strip(env['NOTIFICATIONS_SERVICE_URL'])}/health"), {})[1]},
+     "run": _health("NOTIFICATIONS_SERVICE_URL")},
     {"id": "tripjack-hotels", "name": "TripJack hotels", "critical": True, "env": GATEWAY_ENV, "run": _tripjack_hotels},
     {"id": "serpapi", "name": "SerpAPI credits", "env": ["SERP_API_KEY"], "run": _serpapi},
     {"id": "searchapi", "name": "SearchAPI credits", "env": ["SEARCH_API_KEY"], "run": _searchapi},

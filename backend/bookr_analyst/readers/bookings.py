@@ -73,6 +73,18 @@ _DAYS = """days AS (
      )"""
 
 
+def with_card(p: dict) -> dict:
+    """A product's numbers (or flights and hotels together) plus the card/UPI part: GBV less the wallet."""
+    return {**p, "card": rupees(p["gbv"] - p["wallet"])}
+
+
+# New accounts per IST day in the window, `(day, n)` (guests and deleted accounts left out, as read_signups).
+SIGNUPS_PER_DAY = f"""SELECT {ist_day('created_at')} AS day, count(*)::int AS n
+         FROM ops.accounts_created($start::timestamp, $end::timestamp)
+        WHERE {live.not_excluded('user_id')}
+        GROUP BY 1"""
+
+
 def _per_day(name: str) -> str:
     """A product's confirmed bookings per IST day in the window, `(day, n, gbv)`: GBV in INR only, the wallet's share
     included."""
@@ -92,12 +104,7 @@ def read_daily(con, start, end, excluded) -> list[dict]:
         f"""WITH {_DAYS},
      f AS ({_per_day('flights')}),
      h AS ({_per_day('hotels')}),
-     s AS (
-       SELECT {ist_day('created_at')} AS day, count(*)::int AS n
-         FROM ops.accounts_created($start::timestamp, $end::timestamp)
-        WHERE {live.not_excluded('user_id')}
-        GROUP BY 1
-     )
+     s AS ({SIGNUPS_PER_DAY})
      SELECT to_char(days.day, 'YYYY-MM-DD') AS day,
             coalesce(f.n, 0) AS flights, coalesce(h.n, 0) AS hotels, coalesce(s.n, 0) AS signups,
             coalesce(f.gbv, 0) + coalesce(h.gbv, 0) AS gbv
