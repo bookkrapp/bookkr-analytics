@@ -72,6 +72,13 @@ def env(monkeypatch):
     monkeypatch.setattr(home_api, "read_support_now", s.make("support_now", lambda a: {"open": 1}))
     monkeypatch.setattr(home_api, "read_paid_not_booked", s.make("pnb", lambda a: [{"inr": 100.1}, {"inr": 200.2}]))
     monkeypatch.setattr(home_api, "read_stuck", s.make("stuck", lambda a: []))
+    monkeypatch.setattr(home_api, "read_signups_7d", s.make("signups_7d", lambda a: [{"day": "2026-12-07", "signups": 3}]))
+    monkeypatch.setattr(home_api, "read_payment_numbers", s.make("payments", lambda a: {
+        "attempts": 4 if is_prev(a) else 5, "succeeded": 4, "failed": 1, "pending": 0, "success_pct": 80.0,
+        "by_method": {"upi": {"attempts": 5, "succeeded": 4}}}))
+    monkeypatch.setattr(home_api, "read_group_pulse", s.make("groups", lambda a: {"formed": 1, "active_members": 6}))
+    monkeypatch.setattr(home_api, "read_headline", s.make("funnel", lambda a: {
+        "chats": 20, "flight_searches": 9, "hotel_searches": 2, "bookings_per_100": {"flights": 33.3, "hotels": None}}))
     s.client = TestClient(api.app)
     return s
 
@@ -91,6 +98,14 @@ def test_home_compares_with_previous_window(env):
     assert body["support"]["raised"]["value"] == 7
     assert body["needs_action"]["paid_not_booked_inr"] == 300.3
     assert set(body["live"]) == {"active_now", "users"}
+    assert body["payments"]["attempts"] == {"value": 5, "prev": 4, "change": "+25%"}
+    assert "by_method" not in body["payments"]  # Home doesn't show the split
+    assert body["groups"]["active_members"]["value"] == 6 and body["groups"]["formed"]["value"] == 1
+    assert body["funnel"]["chats"]["value"] == 20
+    assert body["funnel"]["bookings_per_100"]["flights"]["value"] == 33.3
+    assert body["signups_7d"] == [{"day": "2026-12-07", "signups": 3}]
+    assert env.calls["signups_7d"] == [(NOW, ["u1"])]  # the last 7 days whatever the range
+    assert env.calls["groups"] == [(rng.start, rng.end, ["u1"]), (rng.prev_start, rng.prev_end, ["u1"])]
     assert body["errors"] == {}
     # the current window, the previous window and the "now" numbers each read on their own connection
     assert len({id(env.cons["products"][0]), id(env.cons["products"][1]), id(env.cons["support_now"][0])}) == 3
@@ -124,9 +139,12 @@ def test_signup_methods_failure_keeps_accounts_only(env):
 
 
 def test_each_section_name_reported(env):
-    env.fail.update({"raised", "support_now", "pnb", "stuck", "active", "users", "daily"})
+    env.fail.update({"raised", "support_now", "pnb", "stuck", "active", "users", "daily", "signups_7d", "payments",
+                     "groups", "funnel"})
     body = env.client.get("/api/home?range=7d").json()
-    assert set(body["errors"]) == {"support", "support_now", "paid_not_booked", "stuck", "active_now", "users", "daily"}
+    assert set(body["errors"]) == {"support", "support_now", "paid_not_booked", "stuck", "active_now", "users", "daily",
+                                   "signups_7d", "payments", "groups", "funnel"}
+    assert body["signups_7d"] is None and body["payments"] is None and body["groups"] is None and body["funnel"] is None
     assert body["needs_action"] is None and body["live"] is None and body["daily"] is None
     assert body["support"] is None and body["support_now"] is None
 

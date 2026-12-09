@@ -1,6 +1,7 @@
 """Users, read live from Bookkr's production database (spec §5.5 to §5.7).
 
-    GET /api/users/signups     sign-ups by method and source, visitors, referrers, landing pages, campaigns, latest 10
+    GET /api/users/signups     sign-ups by method and source, visitors, referrers, landing pages, campaigns, latest 10,
+                               sign-ups per day for the last 7 days (whatever the range)
     GET /api/users/activity    active people, DAU/WAU, returning, stayed, daily chart; ?part=retention|behaviour
     GET /api/users/wallet      wallet credit, launch vouchers, wallet spend, credits and debits by kind, referrals
 
@@ -14,7 +15,7 @@ from typing import Literal
 from fastapi import APIRouter, Query
 
 from . import live, live_page
-from .readers.users import read_active_people, read_user_counts
+from .readers.users import read_active_people, read_signups_7d, read_user_counts
 from .ranges import compare_numbers
 from .readers.users_page import (read_behaviour, read_daily_active, read_entries_by_kind, read_landing,
                                  read_last_30_min, read_latest_signups, read_outstanding, read_referrals,
@@ -47,7 +48,8 @@ def signups(range: str | None = None, compare: str | None = None, frm: str | Non
              "latest": lambda con: read_latest_signups(con, now, ids), "visitors": window(read_visitors),
              "landing": window(read_landing)},
             {"numbers_prev": lambda con: read_signup_numbers(con, r.prev_start, r.prev_end, ids),
-             "breakdown": window(read_signup_breakdown), "referrers": window(read_referrers)})
+             "breakdown": window(read_signup_breakdown), "referrers": window(read_referrers),
+             "signups_7d": lambda con: read_signups_7d(con, now, ids)})
         errors.update(read_errors)
         if "numbers_prev" in errors:  # the numbers keep their values, without a change
             errors.setdefault("numbers", errors.pop("numbers_prev"))
@@ -59,7 +61,8 @@ def signups(range: str | None = None, compare: str | None = None, frm: str | Non
         return {**_base(r, now, ids), "numbers": numbers, "last_30_min": out["last_30_min"],
                 "daily": breakdown.get("daily"), "by_signup_source": breakdown.get("by_signup_source"),
                 "visitors": out["visitors"], "referrers": out["referrers"], "landing": out["landing"],
-                "campaigns": breakdown.get("campaigns"), "latest": out["latest"], "errors": errors}
+                "campaigns": breakdown.get("campaigns"), "latest": out["latest"], "signups_7d": out["signups_7d"],
+                "errors": errors}
 
     return live_page.respond(f"users signups {r.key}", f"users:signups:{r.key}", compute)
 

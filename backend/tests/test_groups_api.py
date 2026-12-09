@@ -168,7 +168,7 @@ CALLS = {
 
 def test_zero_rows():
     assert groups.read_group_numbers(FakeCon(), START, END, EX) == {
-        "formed": 0, "members_joined": 0, "people_messages": 0, "bookkr_replies": 0, "plans": 0,
+        "formed": 0, "members_joined": 0, "active_members": 0, "people_messages": 0, "bookkr_replies": 0, "plans": 0,
         "searched_with_results": 0, "booked": 0}
     assert groups.read_groups(FakeCon(), START, END, EX) == []
     assert groups.read_group(FakeCon(), "g1") is None

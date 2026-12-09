@@ -69,7 +69,9 @@ def read_payment_reasons(con, start, end, excluded) -> list[dict]:
 
 
 def read_refunds(con, start, end, excluded) -> dict:
-    """Refunds made in the window: `{count, inr, by_status: {status: count}}`. A refund's account is its order's."""
+    """Refunds made in the window: `{count, inr, by_status: {status: count}}`. `count` and `inr` are the refunds that
+    didn't fail (money given back or on its way, as readers/payments.py's "given back"); `by_status` counts every
+    refund, failed ones included. A refund's account is its order's."""
     rows = db.rows(
         con,
         f"""SELECT r.status::text AS status, count(*)::int AS n, coalesce(sum(r.amount), 0) / 100.0 AS inr
@@ -80,7 +82,8 @@ def read_refunds(con, start, end, excluded) -> dict:
       GROUP BY 1""",
         _params(start, end, excluded),
     )
-    return {"count": sum(r["n"] for r in rows), "inr": rupees(sum(float(r["inr"]) for r in rows)),
+    given = [r for r in rows if r["status"] != "FAILED"]
+    return {"count": sum(r["n"] for r in given), "inr": rupees(sum(float(r["inr"]) for r in given)),
             "by_status": {r["status"]: r["n"] for r in rows}}
 
 

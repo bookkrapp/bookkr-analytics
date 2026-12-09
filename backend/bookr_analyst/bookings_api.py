@@ -93,12 +93,11 @@ def payments(range: str | None = None, compare: str | None = None, frm: str | No
     def compute():
         errors: dict[str, str] = {}
         ids = live.excluded_ids(errors)
-        parts = {"reasons": lambda con: read_payment_reasons(con, r.start, r.end, ids),
-                 "refunds": lambda con: read_refunds(con, r.start, r.end, ids)}
+        parts = {"reasons": lambda con: read_payment_reasons(con, r.start, r.end, ids)}
         if r.preset not in ("today", "yesterday"):  # one day needs no chart
             parts["daily"] = lambda con: read_daily_payments(con, r.start, r.end, ids)
-        # two connections: the numbers for both windows, the other parts shared between them
-        out, read_errors = live_page.compared(r, ids, {"numbers": read_payment_numbers}, parts)
+        # two connections: the numbers and refunds for both windows, the other parts shared between them
+        out, read_errors = live_page.compared(r, ids, {"numbers": read_payment_numbers, "refunds": read_refunds}, parts)
         errors.update(read_errors)
         return {"range": live_page.range_info(r), "read_at": live_page.iso(now), "excluded_accounts": len(ids),
                 "numbers": out["numbers"], "reasons": out["reasons"], "refunds": out["refunds"],

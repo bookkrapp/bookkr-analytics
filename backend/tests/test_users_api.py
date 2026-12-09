@@ -75,6 +75,7 @@ def env(monkeypatch):
     stub("read_visitors", lambda a: [{"source": "instagram", "visitors": 9, "visits": 12}])
     stub("read_referrers", lambda a: [{"label": "(none)", "n": 5}])
     stub("read_landing", lambda a: [{"label": "/", "n": 5}])
+    stub("read_signups_7d", lambda a: [{"day": "2026-12-07", "signups": 4}])
     stub("read_latest_signups", lambda a: [{"at": "2026-12-07T09:00:00Z", "masked_email": mask_email("alice@gmail.com"),
                                             "method": "google", "source": "web", "platform": "web"}])
     stub("read_active_people", lambda a: aud({"total": 4 if prev(a) else 8, "web": 5, "app": 3},
@@ -109,6 +110,8 @@ def test_signups_compares_and_lists(env):
     assert body["campaigns"][0]["campaign"] == "launch"
     assert body["errors"] == {} and body["excluded_accounts"] == 1
     assert env.calls["read_visitors"] == [(R7.start, R7.end, ["u1"])]
+    assert body["signups_7d"] == [{"day": "2026-12-07", "signups": 4}]
+    assert env.calls["read_signups_7d"] == [(CLOCK, ["u1"])]
 
 
 def test_latest_is_masked_only(env):

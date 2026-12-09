@@ -16,10 +16,13 @@ from fastapi import APIRouter, HTTPException, Query
 from . import live
 from .ranges import Range, RangeError, compare_numbers, parse_range
 from .readers.bookings import read_daily, read_products
+from .readers.funnel import read_headline
+from .readers.groups import read_group_pulse
 from .readers.payments import read_paid_not_booked, read_stuck
+from .readers.payments_range import read_payment_numbers
 from .readers.support import read_raised, read_support_now
 from .readers.users import (ACTIVE_WINDOW, CLOCK_AHEAD, read_active_people, read_signup_methods, read_signups,
-                            read_user_counts)
+                            read_signups_7d, read_user_counts)
 
 router = APIRouter(prefix="/api")
 
@@ -35,9 +38,16 @@ def _read_window(start, end, ids, with_daily: bool) -> tuple[dict, dict[str, str
         def sec(name, read):
             return live.section(con, name, lambda: read(con, start, end, ids), errors)
         out = {"bookings": sec("bookings", read_products), "signups": sec("signups", read_signups),
-               "signup_methods": sec("signup_methods", read_signup_methods), "support": sec("support", read_raised)}
+               "signup_methods": sec("signup_methods", read_signup_methods), "support": sec("support", read_raised),
+               "payments": sec("payments", _payment_totals), "groups": sec("groups", read_group_pulse),
+               "funnel": sec("funnel", read_headline)}
         out["daily"] = sec("daily", read_daily) if with_daily else None
     return out, errors
+
+
+def _payment_totals(con, start, end, ids) -> dict:
+    """The Payments tab's numbers without the split by method, which Home doesn't show."""
+    return {k: v for k, v in read_payment_numbers(con, start, end, ids).items() if k != "by_method"}
 
 
 def _read_now(now: datetime, ids) -> tuple[dict, dict[str, str]]:
@@ -50,7 +60,8 @@ def _read_now(now: datetime, ids) -> tuple[dict, dict[str, str]]:
                "pnb": sec("paid_not_booked", lambda: read_paid_not_booked(con, now, ids)),
                "stuck": sec("stuck", lambda: read_stuck(con, now, ids)),
                "active": sec("active_now", lambda: read_active_people(con, now - ACTIVE_WINDOW, now + CLOCK_AHEAD, ids)),
-               "users": sec("users", lambda: read_user_counts(con, now, ids))}
+               "users": sec("users", lambda: read_user_counts(con, now, ids)),
+               "signups_7d": sec("signups_7d", lambda: read_signups_7d(con, now, ids))}
     return out, errors
 
 
@@ -99,6 +110,10 @@ def _compute(r: Range, now: datetime) -> dict:
         "bookings": _compare(cur["bookings"], prev["bookings"], r.reached_of),
         "signups": signups,
         "support": _compare(cur["support"], prev["support"], r.reached_of),
+        "payments": _compare(cur["payments"], prev["payments"], r.reached_of),
+        "groups": _compare(cur["groups"], prev["groups"], r.reached_of),
+        "funnel": _compare(cur["funnel"], prev["funnel"], r.reached_of),
+        "signups_7d": now_block["signups_7d"],
         "support_now": support_now,
         "needs_action": needs_action,
         "live": None if active is None and users is None else {"active_now": active, "users": users},

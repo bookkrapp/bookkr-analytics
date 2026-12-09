@@ -117,6 +117,9 @@ CHECKS = [
      "run": lambda env: (_get_json(f"{_strip(env['TRAVEL_GATEWAY_BASE_URL'])}/health"), {})[1]},
     {"id": "payments", "name": "Payments service", "critical": True, "env": ["PAYMENTS_SERVICE_URL"],
      "run": lambda env: (_get_json(f"{_strip(env['PAYMENTS_SERVICE_URL'])}/health"), {})[1]},
+    # pushes and emails (bookkr-notifications); not critical: bookings still work while it is down
+    {"id": "notifications", "name": "Notification service", "env": ["NOTIFICATIONS_SERVICE_URL"],
+     "run": lambda env: (_get_json(f"{_strip(env['NOTIFICATIONS_SERVICE_URL'])}/health"), {})[1]},
     {"id": "tripjack-hotels", "name": "TripJack hotels", "critical": True, "env": GATEWAY_ENV, "run": _tripjack_hotels},
     {"id": "serpapi", "name": "SerpAPI credits", "env": ["SERP_API_KEY"], "run": _serpapi},
     {"id": "searchapi", "name": "SearchAPI credits", "env": ["SEARCH_API_KEY"], "run": _searchapi},
