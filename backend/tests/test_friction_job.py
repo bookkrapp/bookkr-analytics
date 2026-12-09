@@ -4,12 +4,21 @@ from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import install_friction_job as inst  # noqa: E402
 import run_friction as job  # noqa: E402
 
 TODAY = date(2026, 12, 8)
+
+
+@pytest.fixture(autouse=True)
+def _own_state(monkeypatch, tmp_path):
+    """No test reads or writes the real ~/.bookkr-analyst."""
+    monkeypatch.setattr(job, "STATE", tmp_path / "job-state.json")
+    monkeypatch.setattr(job, "CLI_CACHE", tmp_path / "cli-cache")
 
 
 def test_days_since_last_run_and_always_the_last_three():
@@ -80,10 +89,16 @@ def test_plist_has_path_and_claude_cli():
     assert "CLAUDE_CLI_PATH" not in d["EnvironmentVariables"]
 
 
-def _fake_pipeline(monkeypatch, tmp_path, days, calls, fail=()):
+def _fake_pipeline(monkeypatch, tmp_path, days, calls, fail=(), errors=None):
+    errors = list(errors or [])
     from bookr_analyst.friction import issues, runner
     import bookr_analyst.sync as sync
     monkeypatch.setattr(job, "LOCK", tmp_path / "l.lock")
+    monkeypatch.setattr(job, "STATE", tmp_path / "state.json")
+    monkeypatch.setattr(job, "CLI_CACHE", tmp_path / "cli-cache")
+    monkeypatch.setattr(job, "RETRY_PAUSE_S", 0)
+    monkeypatch.setattr(job, "wait_for_connection", lambda: True)
+    monkeypatch.setattr(job, "close_interrupted_runs", lambda: None)
     monkeypatch.setattr(job, "SCHEDULE", tmp_path / "none.json")
     monkeypatch.setattr(job, "analysed_days", lambda read_only=False: set())
     monkeypatch.setattr(job, "days_to_run", lambda *a, **k: days)
@@ -94,7 +109,7 @@ def _fake_pipeline(monkeypatch, tmp_path, days, calls, fail=()):
         if day in fail:
             raise RuntimeError("boom")
         calls.append(("run", day))
-        return {"scanned": 1, "flagged": 0, "items": 0}
+        return {"scanned": 1, "flagged": 0, "items": 0, "judge_errors": errors.pop(0) if errors else 0}
     monkeypatch.setattr(runner, "run_day", run_day)
     monkeypatch.setattr(issues, "after_daily_run", lambda day: calls.append(("after", day)))
 
@@ -256,3 +271,104 @@ def test_log_lives_outside_desktop_and_the_old_one_is_carried_over(tmp_path):
     assert link.is_symlink() and link.resolve() == log.resolve() and log.read_text() == "old line\n"
     inst.link_log(log, link)                      # again: nothing changes
     assert log.read_text() == "old line\n" and link.is_symlink()
+
+
+# --- resuming after the Mac slept or the network dropped ---
+
+def test_wait_for_connection_returns_when_back_and_gives_up_at_the_deadline():
+    clock, ups = [0.0], iter([False, False, True])
+    sleep = lambda s: clock.__setitem__(0, clock[0] + s)  # noqa: E731
+    assert job.wait_for_connection([("x", "h", 1)], check=lambda h, p: next(ups), sleep=sleep, now=lambda: clock[0])
+    assert clock[0] == 60
+    assert not job.wait_for_connection([("x", "h", 1)], check=lambda h, p: False, sleep=sleep, now=lambda: clock[0],
+                                       max_wait_s=100)
+
+
+def test_a_step_waits_for_the_connection_and_runs_again(monkeypatch):
+    waits, tries = [], []
+    monkeypatch.setattr(job, "RETRY_PAUSE_S", 0)
+    monkeypatch.setattr(job, "wait_for_connection", lambda: waits.append(1) or True)
+
+    def flaky():
+        tries.append(1)
+        if len(tries) < 3:
+            raise OSError("server closed the connection unexpectedly")
+        return "ok"
+    assert job.with_retries("sync", flaky) == "ok" and len(waits) == 2
+    tries.clear()
+    try:
+        job.with_retries("sync", lambda: (_ for _ in ()).throw(OSError("down")), attempts=2)
+        raise AssertionError("expected the last failure to be raised")
+    except OSError:
+        pass
+    monkeypatch.setattr(job, "wait_for_connection", lambda: False)   # the connection never came back
+    try:
+        job.with_retries("sync", flaky)
+        raise AssertionError("expected a failure when the connection does not come back")
+    except OSError:
+        pass
+
+
+def test_a_day_whose_claude_calls_failed_is_judged_again(monkeypatch, tmp_path):
+    day = date(2026, 12, 8)
+    calls = []
+    _fake_pipeline(monkeypatch, tmp_path, [day], calls, errors=[3, 0])
+    assert job.main([]) == 0
+    assert [c for c in calls if c[0] == "run"] == [("run", day), ("run", day)]   # the second pass: the 3 failed chats
+    assert [c for c in calls if c[0] == "after"] == [("after", day)]
+
+
+def test_an_interrupted_run_resumes_from_its_checkpoint(monkeypatch, tmp_path):
+    from bookr_analyst.friction import issues
+    d6, d8 = date(2026, 12, 6), date(2026, 12, 8)
+    calls = []
+    _fake_pipeline(monkeypatch, tmp_path, [d6, d8], calls)
+    monkeypatch.setattr(issues, "after_daily_run",
+                        lambda day: (_ for _ in ()).throw(OSError("down")) if day == d6 else calls.append(("after", day)))
+    assert job.main([]) == 1                         # 6 Dec judged, its follow-up step failed every time
+    assert job.load_state() == {"days": [], "after": [d6]}
+    calls.clear()
+    monkeypatch.setattr(job, "days_to_run", lambda *a, **k: [])
+    monkeypatch.setattr(issues, "after_daily_run", lambda day: calls.append(("after", day)))
+    assert job.main([]) == 0                         # the next run finishes it, and judges nothing again
+    assert calls == [("after", d6)] and job.load_state() == {"days": [], "after": []}
+
+
+def test_days_a_run_did_not_finish_are_carried_to_the_next(monkeypatch, tmp_path):
+    d5, d8 = date(2026, 12, 5), date(2026, 12, 8)
+    calls = []
+    _fake_pipeline(monkeypatch, tmp_path, [d8], calls)
+    job.save_state({"days": [d5], "after": []})       # a run died before judging 5 Dec (outside the 3-day window now)
+    assert job.main([]) == 0
+    assert [c[1] for c in calls if c[0] == "run"] == [d5, d8] and job.load_state() == {"days": [], "after": []}
+
+
+def test_claude_answers_are_kept_so_a_retry_does_not_ask_again(monkeypatch, tmp_path):
+    import json as _json
+    from bookr_analyst.friction import judge as J
+    asked = []
+
+    def run(cmd, **kw):
+        asked.append(kw["input"])
+        result = "not json" if "bad" in kw["input"] else "{}"
+        return job.subprocess.CompletedProcess(cmd, 0, stdout=_json.dumps({"result": result, "usage": {"input_tokens": 5}}),
+                                               stderr="")
+    monkeypatch.setattr(J, "config", lambda: {"llm": {"model": "m"}})
+    monkeypatch.setattr(J, "_claude_cli", lambda: "claude")
+    monkeypatch.setattr(J.subprocess, "run", run)
+    ok = lambda e: J._extract_json(e.get("result") or "")  # noqa: E731
+    monkeypatch.delenv("FRICTION_CLI_CACHE", raising=False)
+    J._run_cli("sys", "chat", 10, ok), J._run_cli("sys", "chat", 10, ok)
+    assert len(asked) == 2                                    # no cache unless the job turns it on
+    monkeypatch.setenv("FRICTION_CLI_CACHE", str(tmp_path))
+    asked.clear()
+    first, again = J._run_cli("sys", "chat", 10, ok), J._run_cli("sys", "chat", 10, ok)
+    assert len(asked) == 1 and first["usage"] == {"input_tokens": 5} and again["usage"] == {}   # counted once
+    J._run_cli("sys", "other chat", 10, ok)
+    assert len(asked) == 2
+    for _ in range(2):                                        # an answer that does not parse is never kept
+        try:
+            J._run_cli("sys", "bad chat", 10, ok)
+        except ValueError:
+            pass
+    assert len(asked) == 4
