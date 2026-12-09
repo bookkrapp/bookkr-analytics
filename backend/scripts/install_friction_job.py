@@ -1,10 +1,15 @@
 """Install (or remove) the launchd job that runs the Friction Finder on this Mac.
 
+macOS does not let background jobs read ~/Desktop (or Documents, Downloads), where this checkout lives, so the job
+runs from its own clone at ~/.bookkr-analyst/bookkr-analytics. Installing clones it (or brings it to origin/main),
+copies this checkout's .env into it (owner-only) and sets up its venv; each run then updates it from origin/main
+itself. The log stays in this checkout's data/logs/friction-job.log (launchd writes it).
+
     python scripts/install_friction_job.py              # read config/friction_schedule.json, (re)load the job
     python scripts/install_friction_job.py --uninstall
     python scripts/install_friction_job.py --print      # show the plist and the commands, change nothing
 
-Edit config/friction_schedule.json, then run this again to change the schedule.
+Edit config/friction_schedule.json, then run this again to change the schedule. Run it again after editing .env.
 """
 import argparse
 import json
@@ -22,6 +27,7 @@ LABEL = "com.bookkr.analyst.friction"
 PLIST = Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
 SCHEDULE = ROOT / "config" / "friction_schedule.json"
 LOG = ROOT / "data" / "logs" / "friction-job.log"
+RUNTIME = Path.home() / ".bookkr-analyst" / "bookkr-analytics"   # the job's own clone, outside ~/Desktop
 DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]  # launchd Weekday: 0 = Sunday
 
 
@@ -55,13 +61,36 @@ def build_plist(cfg: dict, python: str, script: str, workdir: str, log: str,
         env["CLAUDE_CLI_PATH"] = claude
     return {
         "Label": LABEL,
-        "ProgramArguments": [CAFFEINATE, "-i", "-s", python, script],
+        "ProgramArguments": [CAFFEINATE, "-i", "-s", python, script, "--self-update"],
         "WorkingDirectory": workdir,
         "StartCalendarInterval": [{"Weekday": DAYS.index(d), "Hour": h, "Minute": m} for d in cfg["days"]],
         "EnvironmentVariables": env,
         "StandardOutPath": log,
         "StandardErrorPath": log,
     }
+
+
+def prepare_runtime(root: Path = ROOT, runtime: Path = RUNTIME, run=subprocess.run) -> str:
+    """Clone the repository to `runtime` (or bring the clone to origin/main), copy this checkout's .env into it
+    (owner-only) and set up its venv. Returns the clone's python."""
+    def sh(*cmd: str):
+        return run(list(cmd), check=True, capture_output=True, text=True)
+
+    if (runtime / ".git").exists():
+        sh("git", "-C", str(runtime), "pull", "--ff-only", "--quiet", "origin", "main")
+    else:
+        url = sh("git", "-C", str(root), "remote", "get-url", "origin").stdout.strip()
+        runtime.parent.mkdir(parents=True, exist_ok=True)
+        sh("git", "clone", "--quiet", "--branch", "main", url, str(runtime))
+    env = runtime / ".env"
+    env.touch(mode=0o600)
+    env.chmod(0o600)
+    env.write_bytes((root / ".env").read_bytes())
+    py = runtime / "backend" / ".venv" / "bin" / "python"
+    if not py.exists():
+        sh(getattr(sys, "_base_executable", sys.executable), "-m", "venv", str(py.parents[1]))
+    sh(str(py), "-m", "pip", "install", "--quiet", "-r", str(runtime / "backend" / "requirements.txt"))
+    return str(py)
 
 
 def next_runs(cfg: dict, now: datetime, n: int = 3) -> list[datetime]:
@@ -87,20 +116,29 @@ def main(argv=None) -> int:
         if a.show:
             print(" ".join(boot_out))
             print(f"rm {PLIST}")
+            print(f"rm -r {RUNTIME}")
             return 0
         subprocess.run(boot_out, check=False)
         PLIST.unlink(missing_ok=True)
-        print("Removed the Friction Finder job.")
+        shutil.rmtree(RUNTIME, ignore_errors=True)   # the clone holds a copy of .env
+        print(f"Removed the Friction Finder job and its clone at {RUNTIME}.")
         return 0
 
     cfg = load_schedule()
-    python = str(BACKEND / ".venv" / "bin" / "python")
-    data = build_plist(cfg, python, str(BACKEND / "scripts" / "run_friction.py"), str(BACKEND), str(LOG),
-                       path=os.environ.get("PATH"), claude=shutil.which("claude"))
+    python = str(RUNTIME / "backend" / ".venv" / "bin" / "python")
+    if not a.show:
+        try:
+            python = prepare_runtime()
+        except (subprocess.CalledProcessError, OSError) as e:
+            print(f"error: could not set up the job's clone at {RUNTIME}: {(getattr(e, 'stderr', '') or e)}",
+                  file=sys.stderr)
+            return 1
+    data = build_plist(cfg, python, str(RUNTIME / "backend" / "scripts" / "run_friction.py"), str(RUNTIME / "backend"),
+                       str(LOG), path=os.environ.get("PATH"), claude=shutil.which("claude"))
     boot_in = ["launchctl", "bootstrap", target, str(PLIST)]
     if a.show:
         print(plistlib.dumps(data).decode())
-        print(f"# would write {PLIST} and run:")
+        print(f"# would clone or update {RUNTIME}, copy .env into it, set up its venv, write {PLIST} and run:")
         print(" ".join(boot_out) + "   # failure ignored")
         print(" ".join(boot_in))
     else:
