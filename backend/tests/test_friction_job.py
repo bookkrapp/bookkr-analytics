@@ -243,3 +243,16 @@ def test_prepare_runtime_clones_once_then_updates(tmp_path):
     assert not any("clone" in c or "venv" in c for c in calls)
     assert ["git", "-C", str(runtime), "pull", "--ff-only", "--quiet", "origin", "main"] in calls
     assert env.read_text() == "ANALYST_DATABASE_URL=y\n"   # an edited .env is copied again
+
+
+def test_log_lives_outside_desktop_and_the_old_one_is_carried_over(tmp_path):
+    """launchd cannot reopen an existing file under ~/Desktop (exit 78), so the log lives in ~/Library/Logs and the
+    checkout keeps a link to it."""
+    assert "Desktop" not in str(inst.LOG) and inst.LOG.parent.parent == Path.home() / "Library" / "Logs"
+    log, link = tmp_path / "Logs" / "job.log", tmp_path / "checkout" / "data" / "logs" / "job.log"
+    link.parent.mkdir(parents=True)
+    link.write_text("old line\n")
+    inst.link_log(log, link)
+    assert link.is_symlink() and link.resolve() == log.resolve() and log.read_text() == "old line\n"
+    inst.link_log(log, link)                      # again: nothing changes
+    assert log.read_text() == "old line\n" and link.is_symlink()

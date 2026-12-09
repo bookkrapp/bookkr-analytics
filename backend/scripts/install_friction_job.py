@@ -3,7 +3,8 @@
 macOS does not let background jobs read ~/Desktop (or Documents, Downloads), where this checkout lives, so the job
 runs from its own clone at ~/.bookkr-analyst/bookkr-analytics. Installing clones it (or brings it to origin/main),
 copies this checkout's .env into it (owner-only) and sets up its venv; each run then updates it from origin/main
-itself. The log stays in this checkout's data/logs/friction-job.log (launchd writes it).
+itself. launchd cannot reopen an existing file under ~/Desktop either (the job fails with exit 78), so the log is
+~/Library/Logs/bookkr-analyst/friction-job.log; this checkout's data/logs/friction-job.log links to it.
 
     python scripts/install_friction_job.py              # read config/friction_schedule.json, (re)load the job
     python scripts/install_friction_job.py --uninstall
@@ -26,7 +27,8 @@ BACKEND = ROOT / "backend"
 LABEL = "com.bookkr.analyst.friction"
 PLIST = Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
 SCHEDULE = ROOT / "config" / "friction_schedule.json"
-LOG = ROOT / "data" / "logs" / "friction-job.log"
+LOG = Path.home() / "Library" / "Logs" / "bookkr-analyst" / "friction-job.log"
+LOG_LINK = ROOT / "data" / "logs" / "friction-job.log"   # where the log used to be, and where people look
 RUNTIME = Path.home() / ".bookkr-analyst" / "bookkr-analytics"   # the job's own clone, outside ~/Desktop
 DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]  # launchd Weekday: 0 = Sunday
 
@@ -93,6 +95,19 @@ def prepare_runtime(root: Path = ROOT, runtime: Path = RUNTIME, run=subprocess.r
     return str(py)
 
 
+def link_log(log: Path = LOG, link: Path = LOG_LINK) -> None:
+    """Carry an old log file at `link` over into `log`, then make `link` a symlink to `log`."""
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.touch()
+    if link.is_file() and not link.is_symlink():
+        with open(log, "ab") as f:
+            f.write(link.read_bytes())
+        link.unlink()
+    if not link.is_symlink():
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(log)
+
+
 def next_runs(cfg: dict, now: datetime, n: int = 3) -> list[datetime]:
     h, m = map(int, cfg["time"].split(":"))
     want = {(DAYS.index(d) - 1) % 7 for d in cfg["days"]}  # python weekday: Mon = 0
@@ -142,7 +157,7 @@ def main(argv=None) -> int:
         print(" ".join(boot_out) + "   # failure ignored")
         print(" ".join(boot_in))
     else:
-        LOG.parent.mkdir(parents=True, exist_ok=True)
+        link_log()
         PLIST.parent.mkdir(parents=True, exist_ok=True)
         PLIST.write_bytes(plistlib.dumps(data))
         subprocess.run(boot_out, check=False, capture_output=True)  # not loaded yet is fine
