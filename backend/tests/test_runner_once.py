@@ -88,6 +88,9 @@ def test_chats_judged_before_are_skipped_and_the_judged_ones_recorded(monkeypatc
     # chats with a finding from an earlier llm run count as judged too (runs from before analysed_chats)
     union = next(s for s, _ in fake.sql if "FROM analysed_chats" in s)
     assert "JOIN runs r ON r.id = f.run_id" in union and "r.mode = 'llm'" in union
+    # ...but only Claude's own findings: the rules fallback written after a failed call does not count as judged
+    assert "f.source = 'llm'" in union
+    assert out["judge_errors"] == 1                              # c's call failed: the job judges it again later
 
 
 def test_a_rules_run_records_nothing(monkeypatch):

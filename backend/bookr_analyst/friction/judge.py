@@ -328,7 +328,16 @@ def _extract_json(text: str) -> dict:
 _CLI_DIR = tempfile.mkdtemp(prefix="bookr-judge-")
 
 
-def _run_cli(system: str, user: str, timeout_s: int) -> dict:
+def _cache_file(model: str, system: str, user: str) -> str | None:
+    """Where an answer to this exact prompt is kept, when FRICTION_CLI_CACHE is set (the laptop job sets it): a step run
+    again after the Mac slept or the network dropped then gets its answers back instead of asking Claude again."""
+    d = os.environ.get("FRICTION_CLI_CACHE")
+    if not d:
+        return None
+    return os.path.join(d, hashlib.sha256("\0".join((model, system, user)).encode()).hexdigest() + ".json")
+
+
+def _run_cli(system: str, user: str, timeout_s: int, check=None) -> dict:
     """One `claude -p` call that carries ONLY our prompt.
 
     By default each Claude Code call also sends Claude Code's own system prompt, its tool definitions and every
@@ -339,11 +348,19 @@ def _run_cli(system: str, user: str, timeout_s: int) -> dict:
     line limit; the same file for every chat also lets the instructions be cached between calls.
     """
     cfg = config()["llm"]
+    model = cfg.get("subscription_model", cfg["model"])
+    cache = _cache_file(model, system, user)
+    if cache and os.path.exists(cache):
+        try:
+            with open(cache, encoding="utf-8") as f:
+                return {**json.load(f), "usage": {}}   # its usage was counted when it was asked
+        except ValueError:
+            pass
     sys_file = os.path.join(_CLI_DIR, f"system-{hashlib.sha1(system.encode()).hexdigest()[:12]}.md")
     if not os.path.exists(sys_file):
         with open(sys_file, "w", encoding="utf-8") as f:
             f.write(system)
-    cmd = [_claude_cli(), "-p", "--output-format", "json", "--model", cfg.get("subscription_model", cfg["model"]),
+    cmd = [_claude_cli(), "-p", "--output-format", "json", "--model", model,
            "--max-turns", "1", "--system-prompt-file", sys_file, "--tools", "", "--strict-mcp-config",
            "--disable-slash-commands"]
     env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
@@ -358,6 +375,13 @@ def _run_cli(system: str, user: str, timeout_s: int) -> dict:
         raise RuntimeError(f"unexpected claude CLI output: {proc.stdout[:300]!r}")
     if env_out.get("is_error"):
         raise RuntimeError(f"claude CLI error: {str(env_out.get('result') or env_out.get('subtype'))[:300]}")
+    if check:
+        check(env_out)   # raises on an answer the caller cannot use, which is then not kept
+    if cache:
+        os.makedirs(os.path.dirname(cache), exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=os.path.dirname(cache), delete=False) as f:
+            json.dump(env_out, f)
+        os.replace(f.name, cache)
     return env_out
 
 
@@ -373,7 +397,8 @@ class ClaudeCodeClient:
         cfg = config()["llm"]
         system = (f"{system}\n\n## Output\nReply with ONLY a JSON object (no prose, no code fences) matching this JSON Schema:\n"
                   f"{json.dumps(SCHEMA)}")
-        env_out = _run_cli(system, f"## Conversation to review\n{user}", int(cfg.get("subscription_timeout_s", 300)))
+        env_out = _run_cli(system, f"## Conversation to review\n{user}", int(cfg.get("subscription_timeout_s", 300)),
+                           check=lambda e: _validate(_extract_json(e.get("result") or "")))
         out = _validate(_extract_json(env_out.get("result") or ""))
         u = env_out.get("usage") or {}
         out["_usage"] = {"input_tokens": int(u.get("input_tokens", 0)) + int(u.get("cache_read_input_tokens", 0))
@@ -389,7 +414,8 @@ def ask_json(prompt: str, max_tokens: int = 16000, timeout_s: int | None = None)
     cfg = config()["llm"]
     if provider() == "subscription":
         env_out = _run_cli("You are a careful analyst. Follow the instructions in the message and reply with ONLY the JSON object it asks for.",
-                           prompt, timeout_s or max(600, int(cfg.get("subscription_timeout_s", 300))))
+                           prompt, timeout_s or max(600, int(cfg.get("subscription_timeout_s", 300))),
+                           check=lambda e: _extract_json(e.get("result") or ""))
         return _extract_json(env_out.get("result") or "")
     if not llm_enabled():
         raise RuntimeError("LLM is not configured")

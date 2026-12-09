@@ -142,13 +142,14 @@ def _chunks(ids: list[str], n: int = 400):
 
 def judged_before(c, session_ids: list[str]) -> set[str]:
     """The chats Claude has already looked at: in analysed_chats, or (from before that table) with a finding from an
-    llm run. A run skips them, so a chat that goes on into a later day is never judged twice."""
+    llm run. A run skips them, so a chat that goes on into a later day is never judged twice. A rules finding written
+    because Claude's answer failed does not count: that chat is judged again."""
     out: set[str] = set()
     for chunk, q in _chunks(session_ids):
         out |= {r[0] for r in c.execute(
             f"""SELECT session_id FROM analysed_chats WHERE session_id IN ({q})
                 UNION SELECT f.session_id FROM findings f JOIN runs r ON r.id = f.run_id
-                 WHERE r.mode = 'llm' AND f.session_id IN ({q})""", chunk + chunk)}
+                 WHERE r.mode = 'llm' AND f.source = 'llm' AND f.session_id IN ({q})""", chunk + chunk)}
     return out
 
 
@@ -187,7 +188,7 @@ def run_day(day: date, use_llm: bool | None = None, triggered_by: str = "cli", r
         th = cfg["thresholds"]
         results: dict[str, dict] = {}   # session_id -> {summary, items, source}
         usage = {"input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
-        judged = 0
+        judged = errors = 0
         # over the per-run cap, or Claude's answer failed: not recorded as judged, so if the chat goes on into a later
         # day that day's run judges it (the job does not re-run a finished day)
         not_judged: set[str] = set()
@@ -220,6 +221,7 @@ def run_day(day: date, use_llm: bool | None = None, triggered_by: str = "cli", r
                             results[sid] = {"summary": out["summary"], "items": items, "source": "llm"}
                     except Exception as e:  # one bad call should not kill the run
                         traceback.print_exc()
+                        errors += 1
                         not_judged.add(sid)
                         if b["score"] >= th["flag_min_score"]:
                             results[sid] = {"summary": f"LLM review failed ({type(e).__name__}: {str(e)[:160]}); showing rule signals.",
@@ -280,7 +282,8 @@ def run_day(day: date, use_llm: bool | None = None, triggered_by: str = "cli", r
                       (now_iso(), len(results), n_items, judged, usage["input_tokens"], usage["output_tokens"],
                        round(usage["cost_usd"], 4), "Done", run_id))
         return {"run_id": run_id, "mode": mode, "scanned": len(bundles), "skipped_reviewed": skipped,
-                "flagged": len(results), "items": n_items, "cost_usd": round(usage["cost_usd"], 4)}
+                "flagged": len(results), "items": n_items, "cost_usd": round(usage["cost_usd"], 4),
+                "judge_errors": errors}   # failed Claude calls: the laptop job runs the day again for those chats
     except Exception as e:
         traceback.print_exc()
         with conn() as c:
