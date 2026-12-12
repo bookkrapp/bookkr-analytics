@@ -1,5 +1,5 @@
 import psycopg
-from bookr_analyst import live
+from bookr_analyst import db, live
 from bookr_analyst.config import parse_emails
 
 class FakeCon:
@@ -278,6 +278,7 @@ def test_pool_is_created_warm_without_a_per_checkout_check(monkeypatch):
     live._get_pool()
     assert made["min_size"] == live.POOL_MAX == made["max_size"] and made["max_idle"] == 600
     assert made["timeout"] == 10 and "check" not in made
+    assert made["kwargs"] is db.CONNECT_KWARGS   # keepalives, so a dead connection fails instead of hanging
     monkeypatch.setattr(live, "_pool", None)
 
 

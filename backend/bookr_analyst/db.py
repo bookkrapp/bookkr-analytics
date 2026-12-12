@@ -75,9 +75,15 @@ def database_url() -> str:
     return url
 
 
+# Notice a dead server within about a minute (30 s idle + 3 probes 10 s apart). macOS's default waits 2 hours of awake
+# time, so a laptop that slept mid-query hung without an error and the Friction job's retry never started.
+KEEPALIVE = {"keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10, "keepalives_count": 3}
+CONNECT_KWARGS = {"cursor_factory": psycopg.ClientCursor, **KEEPALIVE}
+
+
 def open_connection() -> psycopg.Connection:
     """A dedicated connection (used by the sync, which runs one long transaction)."""
-    pg = psycopg.connect(database_url(), cursor_factory=psycopg.ClientCursor)
+    pg = psycopg.connect(database_url(), **CONNECT_KWARGS)
     configure(pg)
     return pg
 
@@ -93,7 +99,7 @@ def _get_pool() -> ConnectionPool:
             # Parameters are bound client-side (ClientCursor), so nothing is prepared on the server and the
             # Neon pooled (-pooler) connection string works. Idle connections are dropped before Neon suspends.
             _pool = ConnectionPool(database_url(), min_size=0, max_size=8, max_idle=120, timeout=30,
-                                   kwargs={"cursor_factory": psycopg.ClientCursor}, configure=configure, open=True)
+                                   kwargs=CONNECT_KWARGS, configure=configure, open=True)
         return _pool
 
 

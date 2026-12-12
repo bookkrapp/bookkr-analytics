@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 import psycopg
 
 from .config import settings
-from .db import ANALYTICS_SCHEMA, Con, open_connection
+from .db import ANALYTICS_SCHEMA, KEEPALIVE, Con, open_connection
 from .masking import mask_json, mask_text
 from . import transform
 
@@ -402,7 +402,7 @@ def run_sync() -> dict:
     counts: dict[str, int] = {}
     with open_connection() as tgt:  # one transaction: committed on success, rolled back on any error
         begin_build(tgt)
-        with psycopg.connect(settings.source_database_url, autocommit=False) as src:
+        with psycopg.connect(settings.source_database_url, autocommit=False, **KEEPALIVE) as src:
             src.read_only = True
             src.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
             with src.transaction():
